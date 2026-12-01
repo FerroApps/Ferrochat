@@ -131,3 +131,28 @@ async fn black_and_screen_pattern_sources_switch_live() {
     assert!(screen && wide);
     drop(video);
 }
+
+#[tokio::test]
+async fn dropping_the_helper_ends_it_at_once() {
+    let (helper, _video) =
+        VideoHelper::spawn(Path::new(HELPER), SourceKind::Pattern, "").expect("spawn helper");
+    let shared = helper.shared.clone();
+    // Let it get going (encoder up, pictures flowing).
+    let _ = tokio::time::timeout(Duration::from_secs(10), shared.next()).await;
+    let t = std::time::Instant::now();
+    drop(helper);
+    assert!(
+        t.elapsed() < Duration::from_millis(200),
+        "hang-up / quit must not wait for the helper"
+    );
+    // The process is gone: its stdout closes within a second.
+    let ended = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if shared.next().await.ended {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "helper still running after drop");
+}
