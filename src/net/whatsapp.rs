@@ -1525,23 +1525,7 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
             v
         }
         WaEvent::Receipt(r) => {
-            let chat = convert::bare_jid(&r.source.chat.to_string());
-            if convert::is_self_read(&r.r#type) {
-                return vec![Event::ChatRead { chat }];
-            }
-            match convert::receipt_status(&r.r#type) {
-                Some(status) => vec![Event::Receipt {
-                    chat,
-                    ids: r.message_ids.iter().map(|i| i.to_string()).collect(),
-                    status,
-                    participant: r
-                        .source
-                        .is_group
-                        .then(|| convert::bare_jid(&r.source.sender.to_string())),
-                    timestamp: r.timestamp.timestamp(),
-                }],
-                None => vec![],
-            }
+            convert::receipt_events(r, client.pn().as_ref(), client.lid().as_ref())
         }
         WaEvent::HistorySync(lazy) => match lazy.get() {
             Some(hs) => history_events(convert::from_history(hs, now_secs()), lazy.progress()),
@@ -1612,6 +1596,10 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
         WaEvent::MarkChatAsReadUpdate(m) => match m.action.read {
             Some(true) => vec![Event::ChatRead {
                 chat: convert::bare_jid(&m.jid.to_string()),
+                upto: convert::range_upto(
+                    m.action.message_range.as_option(),
+                    m.timestamp.timestamp(),
+                ),
             }],
             Some(false) => vec![Event::ChatMarkedUnread {
                 chat: convert::bare_jid(&m.jid.to_string()),
