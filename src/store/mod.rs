@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migration_7.sql"),
     include_str!("migration_8.sql"),
     include_str!("migration_9.sql"),
+    include_str!("migration_10.sql"),
 ];
 
 mod social;
@@ -218,6 +219,38 @@ impl Store {
             params![chat, unread],
         )?;
         Ok(())
+    }
+
+    /// Where a "read on another device" lands: the chat holding the newest
+    /// of `ids` (only `chat` when given) and that message's time. `None`
+    /// when none of them is cached.
+    pub fn locate_read(&self, chat: Option<&str>, ids: &[String]) -> Result<Option<(String, i64)>> {
+        let conn = self.lock()?;
+        let mut q = conn.prepare_cached(
+            "SELECT chat_id, ts FROM messages WHERE id = ?1 AND (?2 IS NULL OR chat_id = ?2)",
+        )?;
+        let mut best: Option<(String, i64)> = None;
+        for id in ids {
+            let rows = q.query_map(params![id, chat], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for row in rows {
+                let (c, ts): (String, i64) = row?;
+                if best.as_ref().is_none_or(|(_, b)| ts > *b) {
+                    best = Some((c, ts));
+                }
+            }
+        }
+        Ok(best)
+    }
+
+    /// Incoming messages of `chat` newer than `ts`: what is still unread
+    /// once everything up to `ts` was read elsewhere.
+    pub fn incoming_after(&self, chat: &str, ts: i64) -> Result<u32> {
+        Ok(self.lock()?.query_row(
+            "SELECT COUNT(*) FROM messages
+             WHERE chat_id = ?1 AND from_me = 0 AND ts > ?2 AND kind != 'deleted'",
+            params![chat, ts],
+            |r| r.get(0),
+        )?)
     }
 
     /// Inserts messages (creating chats as needed). Existing messages keep
@@ -1739,6 +1772,39 @@ mod tests {
         let end = |id: &str| rows.iter().find(|r| r.meta.id == id).unwrap().meta.mute_end;
         assert_eq!(end("m"), crate::net::MUTE_FOREVER);
         assert_eq!(end("u"), crate::net::MUTE_OFF);
+    }
+
+    #[test]
+    fn read_elsewhere_finds_the_chat_by_id_and_counts_what_is_left() {
+        let s = Store::open_in_memory().unwrap();
+        s.insert_messages(&[
+            msg("a", "1", 10, false, "one"),
+            msg("a", "2", 20, false, "two"),
+            msg("a", "3", 30, true, "mine"),
+            msg("a", "4", 40, false, "four"),
+            msg("a", "5", 50, false, "five"),
+            msg("b", "6", 60, false, "other chat"),
+        ])
+        .unwrap();
+        let ids = |v: &[&str]| v.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+        // The newest of the ids wins; the chat comes from the cache.
+        assert_eq!(
+            s.locate_read(None, &ids(&["1", "2", "missing"])).unwrap(),
+            Some(("a".to_string(), 20))
+        );
+        assert_eq!(s.locate_read(Some("b"), &ids(&["2"])).unwrap(), None);
+        assert_eq!(s.locate_read(None, &ids(&["missing"])).unwrap(), None);
+        // Incoming only: 4 and 5 (3 is ours).
+        assert_eq!(s.incoming_after("a", 20).unwrap(), 2);
+        assert_eq!(s.incoming_after("a", 50).unwrap(), 0);
+        let mut del = msg("a", "5", 50, false, "");
+        del.content = Content::Deleted;
+        s.insert_messages(&[del]).unwrap();
+        assert_eq!(
+            s.incoming_after("a", 20).unwrap(),
+            1,
+            "deleted do not count"
+        );
     }
 
     #[test]

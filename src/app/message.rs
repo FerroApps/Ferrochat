@@ -378,6 +378,13 @@ pub struct Located {
 /// Task completions.
 #[derive(Debug, Clone)]
 pub enum Done {
+    /// Where messages read on another device land: chat, newest read
+    /// message time, incoming messages still unread after it (`None`: not
+    /// cached). `ids` are the receipt's (empty for an app-state action).
+    ReadElsewhere {
+        mark: Option<(ChatId, i64, u32)>,
+        ids: Vec<String>,
+    },
     /// A forced app-state resync finished.
     Resync {
         /// Attempt number in this run, from 1.

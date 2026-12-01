@@ -415,10 +415,26 @@ pub enum Event {
         /// Chat.
         chat: ChatId,
     },
-    /// Chat marked read on another device.
+    /// Chat marked read on another device (app-state `markChatAsRead` with
+    /// `read = true`).
     ChatRead {
         /// Chat.
         chat: ChatId,
+        /// Newest message the action covers (Unix seconds, from its
+        /// `messageRange`): newer messages stay unread.
+        upto: i64,
+    },
+    /// We read messages on another of our devices (a `read` / `played`
+    /// receipt sent by our own account, or `read-self`). Never answered.
+    ReadElsewhere {
+        /// The chat when the receipt names it (groups); `None` for a direct
+        /// chat (the library drops the receipt's `recipient`): the chat is
+        /// found from the message ids.
+        chat: Option<ChatId>,
+        /// Messages read.
+        ids: Vec<String>,
+        /// When (Unix seconds).
+        timestamp: i64,
     },
     /// A chat's messages were cleared on another device (the chat stays).
     ChatCleared {
@@ -500,6 +516,12 @@ impl fmt::Debug for Event {
             Event::ListEdit { deleted, .. } => write!(f, "ListEdit(deleted={deleted})"),
             Event::ListChat { member, .. } => write!(f, "ListChat(member={member})"),
             Event::ChatRead { .. } => write!(f, "ChatRead"),
+            Event::ReadElsewhere { chat, ids, .. } => write!(
+                f,
+                "ReadElsewhere(group={}, n={})",
+                chat.is_some(),
+                ids.len()
+            ),
             Event::ChatMarkedUnread { .. } => write!(f, "ChatMarkedUnread"),
             Event::ChatCleared { .. } => write!(f, "ChatCleared"),
             Event::ChatDeleted { .. } => write!(f, "ChatDeleted"),
