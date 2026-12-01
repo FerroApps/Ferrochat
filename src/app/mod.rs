@@ -305,8 +305,10 @@ pub struct App {
     offline_attempt: u32,
     /// Calls: the ringing / current call and the logged call ids.
     pub(crate) calls: crate::call::Calls,
-    /// Audio devices and ringtone of the current call.
+    /// Audio devices, ringtone and video helper of the current call.
     call_media: call::CallMedia,
+    /// Pictures and camera list of the video call view.
+    pub(crate) call_view: call::CallView,
     /// The video viewer (at most one: one decoder at a time).
     pub(crate) video: Option<video::VideoView>,
     video_session: u32,
@@ -575,6 +577,7 @@ impl App {
             archived_view: false,
             calls: crate::call::Calls::default(),
             call_media: call::CallMedia::default(),
+            call_view: call::CallView::default(),
             video: None,
             video_session: 0,
             video_fullscreen: false,
@@ -716,7 +719,14 @@ impl App {
                         _,
                     )) => 5000,
                     // Call bubbles are stored, then the call rings.
-                    Some((ScreenshotTarget::Call | ScreenshotTarget::CallActive, _)) => 6000,
+                    Some((
+                        ScreenshotTarget::Call
+                        | ScreenshotTarget::CallActive
+                        | ScreenshotTarget::VideoCall
+                        | ScreenshotTarget::VideoCallShare
+                        | ScreenshotTarget::IncomingVideo,
+                        _,
+                    )) => 6000,
                     // Scenes that wait for statuses, stars or communities.
                     Some((t, _)) if t.is_nav() => 6000,
                     _ => 2500,
@@ -770,6 +780,9 @@ impl App {
                 video::video_stream,
             ));
         }
+        if let Some(key) = self.call_video_key() {
+            subs.push(Subscription::run_with(key, call::call_video_stream));
+        }
         if self.calls.busy() {
             subs.push(
                 iced::time::every(Duration::from_secs(1))
@@ -820,6 +833,7 @@ impl App {
             }
             Message::Quit => self.quit(),
             Message::Update(m) => self.on_update(m),
+            Message::CallVideo(m) => self.on_call_video(*m),
             Message::Video(m) => {
                 self.on_video_event(*m);
                 self.status_after_video()
@@ -2857,6 +2871,15 @@ impl App {
             }
             ScreenshotTarget::Call => v.extend(call::scene(&c.chat, false)),
             ScreenshotTarget::CallActive => v.extend(call::scene(&c.chat, true)),
+            ScreenshotTarget::VideoCall => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Active));
+            }
+            ScreenshotTarget::VideoCallShare => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Sharing));
+            }
+            ScreenshotTarget::IncomingVideo => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Incoming));
+            }
             ScreenshotTarget::Select | ScreenshotTarget::Forward => {
                 if let (Some(a), Some(b)) = (find("Mira esto"), find("Llevo yo el café")) {
                     v.push(ui(Ui::Forward(forward::Fwd::Select(b))));
