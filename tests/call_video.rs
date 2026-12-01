@@ -53,7 +53,11 @@ async fn pattern_is_encoded_looped_back_and_decoded() {
     let mut remote = None;
     let mut started = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    while (local.is_none() || remote.is_none() || !started)
+    // The first pictures may still be the black frames from before the
+    // pattern source started: wait for a picture of the start rung.
+    let pattern =
+        |r: &Option<(u32, u32, Vec<u8>)>| r.as_ref().is_some_and(|p| (p.0, p.1) == (640, 360));
+    while (local.is_none() || !pattern(&remote) || !started)
         && tokio::time::Instant::now() < deadline
     {
         let Ok(inbox) = tokio::time::timeout(Duration::from_secs(10), shared.next()).await else {
@@ -65,7 +69,9 @@ async fn pattern_is_encoded_looped_back_and_decoded() {
             .iter()
             .any(|(n, _)| *n == Notice::CameraStarted);
         local = inbox.local.or(local);
-        remote = inbox.remote.or(remote);
+        if inbox.remote.is_some() && !pattern(&remote) {
+            remote = inbox.remote;
+        }
     }
     assert!(started, "the pattern source reports itself started");
     let (lw, lh, lpx) = local.expect("self view");
