@@ -64,6 +64,10 @@ automatic check off in Settings; it only asks GitHub for the latest release.
 |---|---|---|
 | ![](docs/screenshots/attach-video.png) | ![](docs/screenshots/attach-gif.png) | ![](docs/screenshots/drop.png) |
 
+| Video call | Sharing the screen | Incoming video call |
+|---|---|---|
+| ![](docs/screenshots/video-call.png) | ![](docs/screenshots/video-call-share.png) | ![](docs/screenshots/incoming-video.png) |
+
 | Message info | Message info in a group |
 |---|---|
 | ![](docs/screenshots/message-info.png) | ![](docs/screenshots/group-message-info.png) |
@@ -102,6 +106,14 @@ automatic check off in Settings; it only asks GitHub for the latest release.
   and in groups who has read it and who has only received it.
 * Old media whose server copy has expired is re-requested from the sender's
   phone and downloaded again (also before forwarding old media).
+* 1:1 voice and video calls: call from a chat header or a call bubble,
+  answer with voice or video, mute, camera on / off (and a camera picker),
+  share a screen or window (desktop portal), switch a call between voice
+  and video in either direction. Camera through the desktop's Camera
+  portal (PipeWire) or V4L2; H.264 in the helper, adapting to the link.
+  Group calls ring here but are answered on the phone. Tested against the
+  library and with generated video; see docs/protocol.md §8.5 for what
+  still needs a real phone.
 * Desktop notifications (sender + preview, or sender only).
 
 See [docs/protocol.md](docs/protocol.md) for what works, what is stored on
@@ -126,7 +138,10 @@ PipeWire, D-Bus, a Secret Service (KWallet or GNOME Keyring) and
 `ferrochat-player` (installed next to `ferrochat`) that needs no codec
 package: it decodes MP4 with H.264 (OpenH264, built from source and linked
 statically) and AAC (symphonia, pure Rust); it also reads videos before
-they are sent and turns GIFs into MP4 (OpenH264's encoder). Videos in other formats (H.265)
+they are sent and turns GIFs into MP4 (OpenH264's encoder), and runs the
+video side of calls (capture, OpenH264 encode / decode). PipeWire (portal
+camera, screen sharing) is loaded at run time if installed, never linked:
+without it cameras are opened through V4L2. Videos in other formats (H.265)
 show which codec is missing and an "Open externally" button. Build with
 `--no-default-features` to leave the helper out. Linux (KDE Plasma / Wayland) is the primary
 target; Windows and macOS should build but are not tested.

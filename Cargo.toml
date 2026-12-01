@@ -15,7 +15,7 @@ default = ["video"]
 # In-app video playback: the `ferrochat-player` helper process decodes MP4
 # (H.264 + AAC) with statically linked decoders; no system codec libraries.
 # The main binary links none of them.
-video = ["dep:openh264", "dep:mp4", "dep:symphonia"]
+video = ["dep:openh264", "dep:mp4", "dep:symphonia", "dep:libloading", "dep:libc", "dep:ashpd"]
 
 [[bin]]
 name = "ferrochat-player"
@@ -24,6 +24,10 @@ required-features = ["video"]
 
 [[test]]
 name = "video_player"
+required-features = ["video"]
+
+[[test]]
+name = "call_video"
 required-features = ["video"]
 
 [dependencies]
@@ -79,6 +83,13 @@ openh264 = { version = "0.9", optional = true }
 mp4 = { version = "0.14", optional = true }
 # Pure-Rust AAC decoder + MP4 audio demuxer (symphonia is already in the tree through rodio).
 symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4"], optional = true }
+# Call video capture (in `ferrochat-player` only): PipeWire loaded at run time, so the
+# helper links no PipeWire library (already in the tree).
+libloading = { version = "0.8", optional = true }
+# Call video capture: V4L2 ioctls / mmap and poll (already in the tree).
+libc = { version = "0.2", optional = true }
+# Call video capture: Camera and ScreenCast portals (already in the tree via rfd, same features).
+ashpd = { version = "0.11", default-features = false, features = ["async-std"], optional = true }
 # Grapheme clusters, so keycaps, flags and ZWJ emoji are never split (already in the tree via iced).
 unicode-segmentation = "1"
 # Script type of cosmic-text's font fallback trait (Twemoji first); already in the tree via cosmic-text.

@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod avatar;
+pub mod call_proto;
 pub mod gifv;
 pub mod image;
 pub mod picture;

@@ -2004,6 +2004,7 @@ name = "ferrochat"
 version = "0.17.1"
 dependencies = [
  "arboard",
+ "ashpd",
  "async-channel",
  "audiopus_sys",
  "chrono",
@@ -2019,6 +2020,8 @@ dependencies = [
  "image",
  "keyring",
  "ksni",
+ "libc",
+ "libloading",
  "libsqlite3-sys",
  "lru",
  "mp4",

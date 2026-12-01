@@ -22,7 +22,9 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 
 use crate::error::Result;
-pub use call::{CallAudio, CallLog, CallOutcome, CallSignal, IncomingCallInfo};
+pub use call::{
+    CallAudio, CallLog, CallOutcome, CallSignal, CallVideo, IncomingCallInfo, PeerFrame, PeerVideo,
+};
 pub use social::{
     CommunityInfo, PhoneLookup, StarChange, StarredMessage, StatusBody, StatusGroup, StatusItem,
     SubGroup,
@@ -212,11 +214,42 @@ pub trait WaClient: Send + Sync {
     ) -> BoxFuture<'a, Result<()>>;
     /// Declines a call ringing here (the library's `<reject>`).
     fn reject_call<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>>;
-    /// Answers a call ringing here with these audio ends. Progress arrives
-    /// as [`Event::Call`] (`Connected`, `MediaEnded`).
-    fn accept_call<'a>(&'a self, call_id: &'a str, audio: CallAudio) -> BoxFuture<'a, Result<()>>;
-    /// Places a 1:1 voice call; returns the call id.
-    fn start_call<'a>(&'a self, peer: &'a str, audio: CallAudio) -> BoxFuture<'a, Result<String>>;
+    /// Answers a call ringing here with these audio ends, and with video
+    /// when `video` is given (only for a video offer). Progress arrives as
+    /// [`Event::Call`] (`Connected`, `MediaEnded`, `PeerVideo`).
+    fn accept_call<'a>(
+        &'a self,
+        call_id: &'a str,
+        audio: CallAudio,
+        video: Option<CallVideo>,
+    ) -> BoxFuture<'a, Result<()>>;
+    /// Places a 1:1 call (a video call when `video` is given); returns the
+    /// call id.
+    fn start_call<'a>(
+        &'a self,
+        peer: &'a str,
+        audio: CallAudio,
+        video: Option<CallVideo>,
+    ) -> BoxFuture<'a, Result<String>>;
+    /// Asks the peer to switch a voice call to video. Our video flows once
+    /// it accepts (`PeerVideo::On`); a refusal is `PeerVideo::UpgradeRefused`.
+    fn start_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: CallVideo,
+    ) -> BoxFuture<'a, Result<()>>;
+    /// Accepts the peer's request to switch to video
+    /// (`PeerVideo::UpgradeRequested`).
+    fn accept_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: CallVideo,
+    ) -> BoxFuture<'a, Result<()>>;
+    /// Switches the call back to voice (stops and releases our video).
+    fn stop_call_video<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>>;
+    /// Marks our video as a screen share (best effort, see
+    /// `net::call::CallBook::set_screen_share`).
+    fn set_call_screen_share<'a>(&'a self, call_id: &'a str, on: bool) -> BoxFuture<'a, ()>;
     /// Hangs up a call with media, or cancels one still ringing at the peer.
     fn end_call<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>>;
     /// Mutes or unmutes our microphone in a call.

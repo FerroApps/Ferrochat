@@ -43,6 +43,18 @@ pub fn view(app: &App) -> El<'_> {
     // While a video plays, only the viewer is built: it covers the window,
     // and rebuilding the chat list and conversation for every video frame
     // would cost far more than decoding it.
+    // A video call covers the window the same way.
+    if let Some(v) = call::video_view(app) {
+        let mut layers = vec![v];
+        if let Some(msg) = &app.toast {
+            layers.push(toast(t, msg));
+        }
+        return container(stack(layers))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::solid(t.palette.bg_app))
+            .into();
+    }
     if let Some(v) = app.video.as_ref().filter(|_| app.status.viewer.is_none()) {
         let mut layers = vec![chat::video_viewer(app, v)];
         if let Some(msg) = &app.toast {
