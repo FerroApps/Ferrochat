@@ -50,7 +50,8 @@ conversion lives in pure functions in `src/net/convert.rs`.
 | `StreamReplaced` | `Connection(Replaced)` | **non-destructive**: library stopped, banner "WhatsApp is open on another computer" with "Use here" |
 | `TemporaryBan`, `ClientOutdated` | `Fatal` | shown on the login screen |
 | `Messages` | `LidMappings` + `Messages { origin: Live \| Offline }` | stored first; ids the store did not have count as unread (live and offline-drained alike); one notification per live message, one summary per offline drain |
-| `Receipt` | `Receipt` or `ChatRead` (read-self) | tick state machine |
+| `Receipt` from a peer | `Receipt` | tick state machine |
+| `Receipt` `read` / `played` from our OWN account (phone, other companion), or `read-self` / `played-self` | `ReadElsewhere { chat, ids }` (`chat` = the group, `None` in a direct chat) | badge lowered to what is unread after those messages, cache too (§5); nothing sent back |
 | `HistorySync` | `LidMappings` + `History` / `Messages { origin: History }` in chunks of 500 | chats, names, cached messages (with their reactions and quotes); never counted as unread |
 | `Messages` with a reaction | `Reaction { chat, target, reactor, emoji, ts }` | one reaction per reactor, newest wins, empty emoji removes it |
 | `Messages` with `protocolMessage{MESSAGE_EDIT}` | `Edited { chat, id, sender, from_me, content }` | applied only when `sender` sent the original; "Edited" marker |
@@ -65,7 +66,7 @@ conversion lives in pure functions in `src/net/convert.rs`.
 | `ArchiveUpdate`, `PinUpdate`, `MuteUpdate` (app-state `archive`, `pin_v1`, `mute`) | `ChatFlag` | archive / pin / mute applied, persisted |
 | `LabelEditUpdate` (app-state `label_edit`) | `ListEdit` | list created / renamed / deleted |
 | `LabelAssociationUpdate` (`label_jid`) | `ListChat` | chat added to / removed from a list |
-| `MarkChatAsReadUpdate` | `ChatRead` (read) / `ChatMarkedUnread` | badge cleared / one unread |
+| `MarkChatAsReadUpdate` | `ChatRead { upto }` (read; `upto` from `messageRange`) / `ChatMarkedUnread` | badge lowered to the messages newer than `upto` / one unread |
 | `ClearChatUpdate` (app-state `clearChat`) | `ChatCleared { keep_starred, upto }` | messages up to the action's `messageRange` removed (starred kept when asked), the chat stays; newer messages survive a replayed action |
 | `DeleteChatUpdate` (app-state `deleteChat`) | `ChatDeleted { upto }` | chat and messages up to `messageRange` removed, closed if open; a chat with newer messages stays |
 | `IncomingCall`, `MissedCall`, `CallEndedElsewhere` | `Call(CallSignal)` | call panel, ringtone, call bubbles (§8) |
@@ -444,6 +445,30 @@ last *unread* incoming messages are marked read with `mark_as_read`,
 batched per participant in groups (the protocol needs the sender there).
 Playing an incoming voice note sends a `played` receipt. Live messages in
 the focused open chat are marked read immediately.
+
+**Read on another device.** When the phone (or another linked device)
+reads a chat, WhatsApp does not send an app-state action: the server fans
+the phone's read receipt out to our other devices as
+`<receipt from="<own pn|lid>:<device>" recipient="<peer>" type="read">` in a
+direct chat and `<receipt from="<group>" participant="<own>" type="read">` in
+a group (`read-self` when the phone has read receipts off). whatsapp-rust
+0.7 emits it as an ordinary `Event::Receipt` with `chat` = `from`, drops the
+`recipient` attribute and leaves `source.is_group` false. So
+`convert::receipt_events` compares the sender (and `sender_alt`) with our
+own PN and LID (`Client::pn` / `Client::lid`): a `read` / `played` from us is
+`Event::ReadElsewhere`, never a tick. In a direct chat the chat is found from
+the message ids (`Store::locate_read`, index `messages_by_id`, schema 10);
+the badge then drops to the incoming messages newer than the newest one
+read (`Store::incoming_after`, `ChatList::read_elsewhere`), in memory and in
+the cache, and never grows. Offline-drained receipts wait for the message
+batch in front of them (`App::deferred`). Reads pending for the open chat
+are dropped so nothing is receipted twice; nothing is ever sent for these
+events. In "Message yourself" the same receipt turns our messages blue.
+"Mark as read / unread" on the phone is the app-state `markChatAsRead`
+action (`regular_low`): read clears up to its `messageRange`, unread shows
+one. Before this, Ferrochat applied the phone's receipts as ticks on our own
+JID and the badges stayed. Notifications already shown are not withdrawn
+(they are not tracked per chat).
 
 ## 5b. Status, communities, groups, stars
 

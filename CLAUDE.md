@@ -160,6 +160,11 @@ Wayland `app_id` / desktop entry id: `dev.ferro.ferrochat` (`packaging/`).
   `BOTTOM_SLACK` of the bottom). `send_pending_reads` clears the badge + cached counter and sends
   receipts to the wire JID (`App::wire`: LID the message came from). History chunks must not re-mark
   the chat being read. Regression tests: `app::flows` read-state section.
+- Read on the phone = a `read`/`played` receipt FROM OUR OWN pn/lid (or `read-self`), not an app-state
+  action: `convert::receipt_events` turns it into `Event::ReadElsewhere` (never ticks). whatsapp-rust 0.7
+  drops the receipt's `recipient` and leaves `source.is_group` false, so DM chats are found by message id
+  (`Store::locate_read`) and groups are detected by the chat's server. Badges only go down
+  (`ChatList::read_elsewhere`), cache too; never send anything back for it (`app/read_sync.rs`).
 
 - Calls (`docs/protocol.md` §8): `whatsapp-rust` feature `voip` (MLOW + libopus, webrtc DTLS/SCTP)
   does signalling, call key, relay and SRTP; we only feed 16 kHz 960-sample PCM frames
