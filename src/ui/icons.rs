@@ -143,6 +143,8 @@ pub enum Icon {
     MicOff,
     /// `video-off`
     VideoOff,
+    /// `monitor-up` (share screen)
+    MonitorUp,
     /// `forward`
     Forward,
     /// `info`
@@ -220,6 +222,7 @@ impl Icon {
             Icon::PhoneOutgoing => include_bytes!("../../assets/icons/phone-outgoing.svg"),
             Icon::MicOff => include_bytes!("../../assets/icons/mic-off.svg"),
             Icon::VideoOff => include_bytes!("../../assets/icons/video-off.svg"),
+            Icon::MonitorUp => include_bytes!("../../assets/icons/monitor-up.svg"),
             Icon::Forward => include_bytes!("../../assets/icons/forward.svg"),
         }
     }
