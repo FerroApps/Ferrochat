@@ -40,6 +40,14 @@ jobs:
           cargo build --bin ferrochat-player
           .github/scripts/check-helper-libs.sh target/debug/ferrochat-player
 
+      # Call video: the helper's dlopen'ed PipeWire consumer against a real
+      # PipeWire + WirePlumber with a videotestsrc node (runtime test only:
+      # nothing links PipeWire).
+      - name: PipeWire capture (videotestsrc)
+        run: |
+          sudo apt-get install -y pipewire pipewire-bin wireplumber libspa-0.2-modules
+          dbus-run-session -- .github/scripts/pw-capture-test.sh
+
       # Real Secret Service: guards the zbus executor feature (tokio vs async-io)
       # that keyring's blocking connection depends on.
       - name: cargo test real_keyring (gnome-keyring on a private bus)

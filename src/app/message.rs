@@ -20,6 +20,8 @@ pub enum Message {
     Done(Box<Done>),
     /// A frame or status of the video helper (boxed: frames are large).
     Video(Box<crate::app::video::VideoMsg>),
+    /// Pictures and notices of the call's video helper (boxed: frames are large).
+    CallVideo(Box<crate::app::call::CallVideoMsg>),
     /// Fast tick while a voice note plays / records.
     Tick,
     /// One-second tick while typing indicators, our own composing state or
@@ -378,6 +380,13 @@ pub struct Located {
 /// Task completions.
 #[derive(Debug, Clone)]
 pub enum Done {
+    /// Where messages read on another device land: chat, newest read
+    /// message time, incoming messages still unread after it (`None`: not
+    /// cached). `ids` are the receipt's (empty for an app-state action).
+    ReadElsewhere {
+        mark: Option<(ChatId, i64, u32)>,
+        ids: Vec<String>,
+    },
     /// A forced app-state resync finished.
     Resync {
         /// Attempt number in this run, from 1.

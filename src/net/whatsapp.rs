@@ -26,7 +26,7 @@ use whatsapp_rust::wacore_binary::jid::JidExt;
 use whatsapp_rust::{Client, Jid};
 use whatsapp_rust_sqlite_storage::{SqliteStore, SqliteStoreConfig};
 
-use super::call::{self, CallAudio, CallBook};
+use super::call::{self, CallAudio, CallBook, CallVideo};
 use super::convert::{self, Envelope, Uploaded};
 use super::social::{CommunityInfo, PhoneLookup};
 use super::types::{
@@ -850,15 +850,49 @@ impl WaClient for RealClient {
         Box::pin(async move { self.calls.reject(&self.client, call_id).await })
     }
 
-    fn accept_call<'a>(&'a self, call_id: &'a str, audio: CallAudio) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move { self.calls.accept(&self.client, call_id, audio).await })
+    fn accept_call<'a>(
+        &'a self,
+        call_id: &'a str,
+        audio: CallAudio,
+        video: Option<CallVideo>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.calls.accept(&self.client, call_id, audio, video).await })
     }
 
-    fn start_call<'a>(&'a self, peer: &'a str, audio: CallAudio) -> BoxFuture<'a, Result<String>> {
+    fn start_call<'a>(
+        &'a self,
+        peer: &'a str,
+        audio: CallAudio,
+        video: Option<CallVideo>,
+    ) -> BoxFuture<'a, Result<String>> {
         Box::pin(async move {
             let jid = parse_jid(peer)?;
-            self.calls.start(&self.client, &jid, audio).await
+            self.calls.start(&self.client, &jid, audio, video).await
         })
+    }
+
+    fn start_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: CallVideo,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.calls.start_video(call_id, video).await })
+    }
+
+    fn accept_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: CallVideo,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.calls.accept_video(call_id, video).await })
+    }
+
+    fn stop_call_video<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.calls.stop_video(call_id).await })
+    }
+
+    fn set_call_screen_share<'a>(&'a self, call_id: &'a str, on: bool) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.calls.set_screen_share(call_id, on).await })
     }
 
     fn end_call<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>> {
@@ -1525,23 +1559,7 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
             v
         }
         WaEvent::Receipt(r) => {
-            let chat = convert::bare_jid(&r.source.chat.to_string());
-            if convert::is_self_read(&r.r#type) {
-                return vec![Event::ChatRead { chat }];
-            }
-            match convert::receipt_status(&r.r#type) {
-                Some(status) => vec![Event::Receipt {
-                    chat,
-                    ids: r.message_ids.iter().map(|i| i.to_string()).collect(),
-                    status,
-                    participant: r
-                        .source
-                        .is_group
-                        .then(|| convert::bare_jid(&r.source.sender.to_string())),
-                    timestamp: r.timestamp.timestamp(),
-                }],
-                None => vec![],
-            }
+            convert::receipt_events(r, client.pn().as_ref(), client.lid().as_ref())
         }
         WaEvent::HistorySync(lazy) => match lazy.get() {
             Some(hs) => history_events(convert::from_history(hs, now_secs()), lazy.progress()),
@@ -1612,6 +1630,10 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
         WaEvent::MarkChatAsReadUpdate(m) => match m.action.read {
             Some(true) => vec![Event::ChatRead {
                 chat: convert::bare_jid(&m.jid.to_string()),
+                upto: convert::range_upto(
+                    m.action.message_range.as_option(),
+                    m.timestamp.timestamp(),
+                ),
             }],
             Some(false) => vec![Event::ChatMarkedUnread {
                 chat: convert::bare_jid(&m.jid.to_string()),

@@ -9,11 +9,11 @@ the `net::WaClient` trait. Unofficial: third-party clients can get accounts bann
 - `cargo build` / `cargo build --release` (use `CARGO_BUILD_JOBS=2` on shared hosts)
 - `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
 - `cargo run -- --mock` (fake protocol + mock data, no network, no disk writes)
-- Screenshots: `ICED_BACKEND=tiny-skia xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/ferrochat --screenshot <login|chats|chat|reply|reactions|chat-search|list-search|delete|select|forward|settings|paste|attach-video|attach-gif|drop|message-info|group-message-info|header-menu|chat-menu|mute|update-banner|update-settings|emoji|stickers|gifs|viewer|info|group-info> docs/screenshots/<name>.png`
+- Screenshots: `ICED_BACKEND=tiny-skia xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/ferrochat --screenshot <login|chats|chat|reply|reactions|chat-search|list-search|delete|select|forward|settings|paste|attach-video|attach-gif|drop|message-info|group-message-info|header-menu|chat-menu|mute|update-banner|update-settings|emoji|stickers|gifs|viewer|info|group-info|call|call-active|video-call|video-call-share|incoming-video> docs/screenshots/<name>.png`
 - Tray test needs a session bus: `dbus-run-session -- cargo test` (the SNI test is skipped without one).
 - Regenerate fixtures: `cargo test --test gen_fixtures -- --ignored`
 
-- Video: `target/debug/ferrochat-player` must exist next to `ferrochat`
+- Video and video calls: `target/debug/ferrochat-player` must exist next to `ferrochat`
   (`cargo build` builds both; OpenH264 compiles from source, needs a C++
   compiler). No system codec packages. `--no-default-features` builds
   without the helper. Release links libstdc++ statically
@@ -160,13 +160,34 @@ Wayland `app_id` / desktop entry id: `dev.ferro.ferrochat` (`packaging/`).
   `BOTTOM_SLACK` of the bottom). `send_pending_reads` clears the badge + cached counter and sends
   receipts to the wire JID (`App::wire`: LID the message came from). History chunks must not re-mark
   the chat being read. Regression tests: `app::flows` read-state section.
+- Read on the phone = a `read`/`played` receipt FROM OUR OWN pn/lid (or `read-self`), not an app-state
+  action: `convert::receipt_events` turns it into `Event::ReadElsewhere` (never ticks). whatsapp-rust 0.7
+  drops the receipt's `recipient` and leaves `source.is_group` false, so DM chats are found by message id
+  (`Store::locate_read`) and groups are detected by the chat's server. Badges only go down
+  (`ChatList::read_elsewhere`), cache too; never send anything back for it (`app/read_sync.rs`).
 
 - Calls (`docs/protocol.md` §8): `whatsapp-rust` feature `voip` (MLOW + libopus, webrtc DTLS/SCTP)
   does signalling, call key, relay and SRTP; we only feed 16 kHz 960-sample PCM frames
   (`call::audio`). Never build `<call>` stanzas by hand: decline is `voip().reject(&offer)`,
-  which needs the stored offer (`net::call::CallBook`). State machine: `call::Calls` (pure,
-  tested); app glue `app/call.rs`. Video calls are NOT implemented: the video button must keep
-  saying so. `--mock`/tests open no audio device. Each call is logged once (`call-<id>` bubble).
+  which needs the stored offer (`net::call::CallBook`); video goes through `.video(src, sink)` /
+  `CallHandle::start_video` / `accept_video(token)` / `stop_video` (the peer's upgrade token is kept
+  in `CallBook`). State machine: `call::Calls` (pure, tested); app glue `app/call.rs`. `--mock`/tests
+  open no audio device. Each call is logged once (`call-<id>` bubble). Group calls (and group video)
+  are not implemented.
+- Video calls (protocol §8.4): capture + OpenH264 run in `ferrochat-player --call` (framing
+  `media::call_proto`, app side `call::helper::VideoHelper`), started only while a call has video and
+  KILLED on hang-up / back to voice / quit (`App::quit` resets `call_media`). Every queue is bounded
+  (4 AUs to the library, 8 peer AUs, newest-wins pictures). The library stamps each access unit with a
+  fixed RTP step (`net::call::VIDEO_FPS` = 20): the encoder must emit exactly one unit per tick (no frame
+  skipping), so adapting changes size/bitrate only (`call::video::Adapter`); keyframes follow
+  `call::video::Keyframes` (the engine drops non-IDR units after a PLI until an IDR arrives). The SPS is
+  patched to Constrained Baseline flags. PipeWire is `dlopen`ed (`pw.rs`, never linked: the helper must
+  start without it; `check-helper-libs.sh`); its struct layouts / SPA constants are checked in tests
+  (`FERROCHAT_PW_TEST=1` runs a live capture against a `videotestsrc` node). `start_screen_share` is
+  group-only in 0.7 (refused on 1:1 before sending): the shared screen just replaces the camera.
+  Camera off = black frames (no "pause" API). Pictures become `image::Handle`s in `on_call_video`, the
+  video call view replaces the whole window (`ui::call::video_view`); tests and screenshots spawn no
+  helper (`cfg!(test)` / screenshot mode give closed channels, scenes inject generated patterns).
 - Photos (`app/pictures.rs`, `media/picture.rs`, protocol §2): bubbles get RGBA previews (<= 660 px) decoded in a
   worker, never `Handle::from_bytes` of the full file (iced decodes that on the UI thread at full size on every
   draw-cache miss). Order: disk cache (`previews/`) > network; on-screen photos (`Done::Visible`, a debounced

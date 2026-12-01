@@ -265,12 +265,29 @@ pub enum Sent {
     RejectCall(String),
     /// Answered an incoming call.
     AcceptCall(String),
+    /// Answered an incoming video call with video.
+    AcceptVideoCall(String),
     /// Placed a call.
     StartCall {
         /// Peer.
         peer: String,
         /// Call id the fake gave it.
         call_id: String,
+        /// A video call.
+        video: bool,
+    },
+    /// Asked to switch a call to video.
+    StartVideo(String),
+    /// Accepted the peer's switch to video.
+    AcceptVideo(String),
+    /// Switched back to voice.
+    StopVideo(String),
+    /// Screen share marker.
+    ScreenShare {
+        /// Call id.
+        call_id: String,
+        /// Started (true) or stopped.
+        on: bool,
     },
     /// Hung up.
     EndCall(String),
@@ -281,6 +298,24 @@ pub enum Sent {
         /// Muted.
         muted: bool,
     },
+}
+
+/// The mock peer of a video call shows our own video back: every access
+/// unit we send is received again. Ends when either side closes.
+fn loop_back(v: super::CallVideo) {
+    tokio::spawn(async move {
+        while let Ok(au) = v.source.recv().await {
+            let keyframe = super::call::has_idr(&au);
+            let f = super::PeerFrame {
+                data: au,
+                keyframe,
+                orientation: 0,
+            };
+            if let Err(async_channel::TrySendError::Closed(_)) = v.sink.try_send(f) {
+                break;
+            }
+        }
+    });
 }
 
 /// The fake client.
@@ -1056,9 +1091,16 @@ impl WaClient for FakeClient {
         &'a self,
         call_id: &'a str,
         _audio: super::CallAudio,
+        video: Option<super::CallVideo>,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.record(Sent::AcceptCall(call_id.into()));
+            match video {
+                Some(v) => {
+                    self.record(Sent::AcceptVideoCall(call_id.into()));
+                    loop_back(v);
+                }
+                None => self.record(Sent::AcceptCall(call_id.into())),
+            }
             let _ = self.tx.send(Event::Call(super::CallSignal::Connected {
                 call_id: call_id.into(),
             }));
@@ -1070,6 +1112,7 @@ impl WaClient for FakeClient {
         &'a self,
         peer: &'a str,
         _audio: super::CallAudio,
+        video: Option<super::CallVideo>,
     ) -> BoxFuture<'a, Result<String>> {
         Box::pin(async move {
             if self.opts.fail_sends {
@@ -1079,7 +1122,11 @@ impl WaClient for FakeClient {
             self.record(Sent::StartCall {
                 peer: peer.into(),
                 call_id: call_id.clone(),
+                video: video.is_some(),
             });
+            if let Some(v) = video {
+                loop_back(v);
+            }
             if self.opts.auto_reply {
                 // The mock peer picks up after a moment.
                 let tx = self.tx.clone();
@@ -1113,6 +1160,59 @@ impl WaClient for FakeClient {
             call_id: call_id.into(),
             muted,
         });
+    }
+
+    fn start_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: super::CallVideo,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.record(Sent::StartVideo(call_id.into()));
+            loop_back(video);
+            if self.opts.auto_reply {
+                // The mock peer accepts the switch after a moment.
+                let tx = self.tx.clone();
+                let id = call_id.to_string();
+                let delay = self.opts.receipt_delay;
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay * 2).await;
+                    let _ = tx.send(Event::Call(super::CallSignal::PeerVideo {
+                        call_id: id,
+                        change: super::PeerVideo::On,
+                    }));
+                });
+            }
+            Ok(())
+        })
+    }
+
+    fn accept_call_video<'a>(
+        &'a self,
+        call_id: &'a str,
+        video: super::CallVideo,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.record(Sent::AcceptVideo(call_id.into()));
+            loop_back(video);
+            Ok(())
+        })
+    }
+
+    fn stop_call_video<'a>(&'a self, call_id: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.record(Sent::StopVideo(call_id.into()));
+            Ok(())
+        })
+    }
+
+    fn set_call_screen_share<'a>(&'a self, call_id: &'a str, on: bool) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.record(Sent::ScreenShare {
+                call_id: call_id.into(),
+                on,
+            });
+        })
     }
 
     fn contact_info<'a>(&'a self, jid: &'a str) -> BoxFuture<'a, Result<ContactInfo>> {

@@ -500,6 +500,21 @@ pub const CALL_BUTTON: f32 = 52.0;
 pub const CALL_PANEL_WIDTH: f32 = 320.0;
 /// Avatar size in the call panel.
 pub const CALL_AVATAR: f32 = 96.0;
+/// Background of the video call view (behind letterboxed video).
+pub const VIDEO_CALL_BG: Color = Color::from_rgb(0.043, 0.055, 0.063);
+/// Translucent strip behind the video call's name and controls.
+pub const VIDEO_CALL_SCRIM: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.45,
+};
+/// Width of the self view in a video call.
+pub const SELF_VIEW_WIDTH: f32 = 240.0;
+/// Avatar size behind a peer whose camera is off.
+pub const VIDEO_CALL_AVATAR: f32 = 128.0;
+/// Round buttons of the video call bar.
+pub const VIDEO_CALL_BUTTON: f32 = 48.0;
 
 /// Plain text link button.
 pub fn link_button(t: &FerroTheme) -> impl Fn(&Theme, button::Status) -> button::Style + use<> {

@@ -257,6 +257,7 @@ widgets or `ui`:
 | `src/app/lists.rs`, `src/app/linkify.rs`, `src/app/input.rs` | Archive / pin / favourites / custom lists, link and mention detection (pure, tested), pointer position for context menus. |
 | `src/app/video.rs`, `src/media/video.rs`, `src/media/video_proto.rs`, `src/bin/ferrochat-player/` | In-app video: viewer state, the helper process wrapper, the wire format and the helper (OpenH264 + symphonia + rodio, `video` feature). |
 | `src/app/picker.rs`, `src/app/anim.rs`, `src/ui/anim_image.rs`, `src/ui/emoji_picker.rs`, `src/media/sticker.rs`, `src/media/gifv.rs`, `src/net/giphy.rs` | Stickers and GIFs (protocol §2.5): the drawer's Emoji / GIF / Stickers tabs, the bounded sticker / GIF shelf, decoded animations played by the self-playing `anim_image` widget (no app tick), the helper's frames and GIF -> MP4 modes, GIPHY search with the user's key. |
+| `src/call/`, `src/app/call.rs`, `src/ui/call.rs`, `src/media/call_proto.rs`, `src/bin/ferrochat-player/{call,capture,frame,v4l2,pw,portal}.rs` | Calls (protocol §8): the pure call state machine and video policy (`call::Calls`, `call::video`), audio devices, the video helper process (`call::helper`) and its wire format, the call panel and the video call view; in the helper, camera (portal + PipeWire loaded at run time / V4L2) and screen (ScreenCast portal) capture, OpenH264 encode / decode. |
 | `src/notify.rs` | Desktop notifications (`notify-rust`), opening files with `xdg-open`, file-name sanitising. |
 
 `src/net/` contains `types.rs` (domain types), `convert.rs` (pure protobuf ↔

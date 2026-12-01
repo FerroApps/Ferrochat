@@ -3,7 +3,9 @@
 //! Everything here is pure and unit-tested; the live client in
 //! [`crate::net::whatsapp`] only glues these functions to the library.
 
+use whatsapp_rust::Jid;
 use whatsapp_rust::wacore::types::presence::ReceiptType;
+use whatsapp_rust::wacore_binary::jid::JidExt;
 use whatsapp_rust::waproto::whatsapp as wa;
 
 use super::Event;
@@ -1089,6 +1091,60 @@ pub fn is_self_read(t: &ReceiptType) -> bool {
     matches!(t, ReceiptType::ReadSelf | ReceiptType::PlayedSelf)
 }
 
+/// True when `jid` (any device) is this account, by phone number or LID.
+pub fn is_own_user(jid: &Jid, own_pn: Option<&Jid>, own_lid: Option<&Jid>) -> bool {
+    [own_pn, own_lid]
+        .into_iter()
+        .flatten()
+        .any(|o| !jid.user.is_empty() && o.user_base() == jid.user_base())
+}
+
+/// Converts a receipt. `own_pn` / `own_lid` are this account's ids.
+///
+/// A `read` / `played` receipt sent by one of our OWN devices (the phone, or
+/// another companion) means "we read these messages there", never "the peer
+/// read our message". The server fans it out to us as
+/// `<receipt from="<own>:<dev>" recipient="<peer>" type="read">` in a direct
+/// chat (whatsapp-rust 0.7 drops `recipient`, so `chat` is our own id and the
+/// chat is found from the message ids) and as `from="<group>"
+/// participant="<own>"` in a group. `read-self` / `played-self` (the phone
+/// has read receipts off) mean the same.
+pub fn receipt_events(
+    r: &whatsapp_rust::wacore::types::events::Receipt,
+    own_pn: Option<&Jid>,
+    own_lid: Option<&Jid>,
+) -> Vec<Event> {
+    let is_group = r.source.chat.is_group();
+    let chat = bare_jid(&r.source.chat.to_string());
+    let ids: Vec<String> = r.message_ids.iter().map(|i| i.to_string()).collect();
+    let from_me = is_own_user(&r.source.sender, own_pn, own_lid)
+        || r.source
+            .sender_alt
+            .as_ref()
+            .is_some_and(|a| is_own_user(a, own_pn, own_lid));
+    let read = matches!(r.r#type, ReceiptType::Read | ReceiptType::Played);
+    if is_self_read(&r.r#type) || (from_me && read) {
+        return vec![Event::ReadElsewhere {
+            // A direct chat's self receipt names our own id: resolve by id.
+            chat: (is_group || !from_me).then_some(chat),
+            ids,
+            timestamp: r.timestamp.timestamp(),
+        }];
+    }
+    match receipt_status(&r.r#type) {
+        Some(status) => vec![Event::Receipt {
+            chat,
+            ids,
+            status,
+            // The library leaves `source.is_group` false on receipts: the
+            // chat's server says it.
+            participant: is_group.then(|| bare_jid(&r.source.sender.to_string())),
+            timestamp: r.timestamp.timestamp(),
+        }],
+        None => vec![],
+    }
+}
+
 /// Builds a plain text message.
 pub fn build_text(text: &str) -> wa::Message {
     wa::Message {
@@ -1568,6 +1624,189 @@ mod tests {
         );
         assert_eq!(receipt_status(&ReceiptType::Retry), None);
         assert!(is_self_read(&ReceiptType::ReadSelf));
+    }
+
+    /// A receipt shaped like whatsapp-rust 0.7's `handle_receipt_inline`
+    /// builds it: `chat` = the stanza's `from`, `sender` = `participant` in
+    /// a group else `from`, `is_group` left false.
+    fn wa_receipt(
+        from: &str,
+        participant: Option<&str>,
+        t: ReceiptType,
+        ids: &[&str],
+    ) -> whatsapp_rust::wacore::types::events::Receipt {
+        let from: Jid = from.parse().unwrap();
+        let sender = match participant {
+            Some(p) if from.is_group() => p.parse().unwrap(),
+            _ => from.clone(),
+        };
+        whatsapp_rust::wacore::types::events::Receipt::builder()
+            .message_ids(ids.iter().map(|i| i.to_string()).collect())
+            .source(whatsapp_rust::wacore::types::message::MessageSource {
+                chat: from,
+                sender,
+                ..Default::default()
+            })
+            .timestamp(chrono::DateTime::from_timestamp(1_700_000_100, 0).unwrap())
+            .r#type(t)
+            .offline(false)
+            .build()
+    }
+
+    const OWN_PN: &str = "34600000000@s.whatsapp.net";
+    const OWN_LID: &str = "99887766@lid";
+
+    fn own() -> (Jid, Jid) {
+        (OWN_PN.parse().unwrap(), OWN_LID.parse().unwrap())
+    }
+
+    fn events_of(r: &whatsapp_rust::wacore::types::events::Receipt) -> Vec<Event> {
+        let (pn, lid) = own();
+        receipt_events(r, Some(&pn), Some(&lid))
+    }
+
+    #[test]
+    fn own_phone_reading_a_direct_chat_is_read_elsewhere() {
+        // <receipt from="<own pn>:0" recipient="<peer>" type="read">: the
+        // library keeps `from` as the chat and drops `recipient`.
+        for from in ["34600000000:0@s.whatsapp.net", "99887766:0@lid"] {
+            let r = wa_receipt(from, None, ReceiptType::Read, &["A1", "A2"]);
+            match events_of(&r).as_slice() {
+                [
+                    Event::ReadElsewhere {
+                        chat,
+                        ids,
+                        timestamp,
+                    },
+                ] => {
+                    assert_eq!(chat, &None, "resolved from the ids");
+                    assert_eq!(ids, &["A1".to_string(), "A2".to_string()]);
+                    assert_eq!(*timestamp, 1_700_000_100);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // Read receipts off on the phone: `read-self`.
+        let r = wa_receipt(
+            "34600000000:0@s.whatsapp.net",
+            None,
+            ReceiptType::ReadSelf,
+            &["A3"],
+        );
+        assert!(matches!(
+            events_of(&r).as_slice(),
+            [Event::ReadElsewhere { chat: None, .. }]
+        ));
+        // Playing a voice note on the phone reads it too.
+        let r = wa_receipt("99887766:0@lid", None, ReceiptType::Played, &["A4"]);
+        assert!(matches!(
+            events_of(&r).as_slice(),
+            [Event::ReadElsewhere { chat: None, .. }]
+        ));
+    }
+
+    #[test]
+    fn own_phone_reading_a_group_names_the_group() {
+        for p in ["34600000000:0@s.whatsapp.net", "99887766:0@lid"] {
+            let r = wa_receipt(
+                "120363000000000001@g.us",
+                Some(p),
+                ReceiptType::Read,
+                &["G1"],
+            );
+            match events_of(&r).as_slice() {
+                [Event::ReadElsewhere { chat, ids, .. }] => {
+                    assert_eq!(chat.as_deref(), Some("120363000000000001@g.us"));
+                    assert_eq!(ids, &["G1".to_string()]);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn peer_receipts_still_move_ticks() {
+        let r = wa_receipt(
+            "34611111111@s.whatsapp.net",
+            None,
+            ReceiptType::Read,
+            &["M1"],
+        );
+        match events_of(&r).as_slice() {
+            [
+                Event::Receipt {
+                    chat,
+                    status,
+                    participant,
+                    ..
+                },
+            ] => {
+                assert_eq!(chat, "34611111111@s.whatsapp.net");
+                assert_eq!(*status, ReceiptStatus::Read);
+                assert_eq!(participant, &None);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A group receipt carries its participant (the library leaves
+        // `is_group` false, so the chat's server decides).
+        let r = wa_receipt(
+            "120363000000000001@g.us",
+            Some("1234567@lid"),
+            ReceiptType::Delivered,
+            &["M2"],
+        );
+        match events_of(&r).as_slice() {
+            [
+                Event::Receipt {
+                    chat,
+                    status,
+                    participant,
+                    ..
+                },
+            ] => {
+                assert_eq!(chat, "120363000000000001@g.us");
+                assert_eq!(*status, ReceiptStatus::Delivered);
+                assert_eq!(participant.as_deref(), Some("1234567@lid"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Our own device's delivery receipt is not a read.
+        let r = wa_receipt(
+            "34600000000:0@s.whatsapp.net",
+            None,
+            ReceiptType::Delivered,
+            &["M3"],
+        );
+        assert!(matches!(events_of(&r).as_slice(), [Event::Receipt { .. }]));
+        // Unknown own ids (not logged in yet): a peer receipt.
+        let r = wa_receipt(
+            "34600000000:0@s.whatsapp.net",
+            None,
+            ReceiptType::Read,
+            &["M4"],
+        );
+        assert!(matches!(
+            receipt_events(&r, None, None).as_slice(),
+            [Event::Receipt { .. }]
+        ));
+    }
+
+    #[test]
+    fn own_user_matches_any_device_by_pn_or_lid() {
+        let (pn, lid) = own();
+        let j = |s: &str| -> Jid { s.parse().unwrap() };
+        assert!(is_own_user(
+            &j("34600000000:3@s.whatsapp.net"),
+            Some(&pn),
+            None
+        ));
+        assert!(is_own_user(&j("99887766:5@lid"), Some(&pn), Some(&lid)));
+        assert!(!is_own_user(
+            &j("34611111111@s.whatsapp.net"),
+            Some(&pn),
+            Some(&lid)
+        ));
+        assert!(!is_own_user(&j("99887766@lid"), Some(&pn), None));
     }
 
     #[test]

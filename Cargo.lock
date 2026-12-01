@@ -2001,9 +2001,10 @@ dependencies = [
 
 [[package]]
 name = "ferrochat"
-version = "0.17.0"
+version = "0.17.2"
 dependencies = [
  "arboard",
+ "ashpd",
  "async-channel",
  "audiopus_sys",
  "chrono",
@@ -2019,6 +2020,8 @@ dependencies = [
  "image",
  "keyring",
  "ksni",
+ "libc",
+ "libloading",
  "libsqlite3-sys",
  "lru",
  "mp4",

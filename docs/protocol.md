@@ -50,7 +50,8 @@ conversion lives in pure functions in `src/net/convert.rs`.
 | `StreamReplaced` | `Connection(Replaced)` | **non-destructive**: library stopped, banner "WhatsApp is open on another computer" with "Use here" |
 | `TemporaryBan`, `ClientOutdated` | `Fatal` | shown on the login screen |
 | `Messages` | `LidMappings` + `Messages { origin: Live \| Offline }` | stored first; ids the store did not have count as unread (live and offline-drained alike); one notification per live message, one summary per offline drain |
-| `Receipt` | `Receipt` or `ChatRead` (read-self) | tick state machine |
+| `Receipt` from a peer | `Receipt` | tick state machine |
+| `Receipt` `read` / `played` from our OWN account (phone, other companion), or `read-self` / `played-self` | `ReadElsewhere { chat, ids }` (`chat` = the group, `None` in a direct chat) | badge lowered to what is unread after those messages, cache too (§5); nothing sent back |
 | `HistorySync` | `LidMappings` + `History` / `Messages { origin: History }` in chunks of 500 | chats, names, cached messages (with their reactions and quotes); never counted as unread |
 | `Messages` with a reaction | `Reaction { chat, target, reactor, emoji, ts }` | one reaction per reactor, newest wins, empty emoji removes it |
 | `Messages` with `protocolMessage{MESSAGE_EDIT}` | `Edited { chat, id, sender, from_me, content }` | applied only when `sender` sent the original; "Edited" marker |
@@ -65,7 +66,7 @@ conversion lives in pure functions in `src/net/convert.rs`.
 | `ArchiveUpdate`, `PinUpdate`, `MuteUpdate` (app-state `archive`, `pin_v1`, `mute`) | `ChatFlag` | archive / pin / mute applied, persisted |
 | `LabelEditUpdate` (app-state `label_edit`) | `ListEdit` | list created / renamed / deleted |
 | `LabelAssociationUpdate` (`label_jid`) | `ListChat` | chat added to / removed from a list |
-| `MarkChatAsReadUpdate` | `ChatRead` (read) / `ChatMarkedUnread` | badge cleared / one unread |
+| `MarkChatAsReadUpdate` | `ChatRead { upto }` (read; `upto` from `messageRange`) / `ChatMarkedUnread` | badge lowered to the messages newer than `upto` / one unread |
 | `ClearChatUpdate` (app-state `clearChat`) | `ChatCleared { keep_starred, upto }` | messages up to the action's `messageRange` removed (starred kept when asked), the chat stays; newer messages survive a replayed action |
 | `DeleteChatUpdate` (app-state `deleteChat`) | `ChatDeleted { upto }` | chat and messages up to `messageRange` removed, closed if open; a chat with newer messages stays |
 | `IncomingCall`, `MissedCall`, `CallEndedElsewhere` | `Call(CallSignal)` | call panel, ringtone, call bubbles (§8) |
@@ -445,6 +446,30 @@ batched per participant in groups (the protocol needs the sender there).
 Playing an incoming voice note sends a `played` receipt. Live messages in
 the focused open chat are marked read immediately.
 
+**Read on another device.** When the phone (or another linked device)
+reads a chat, WhatsApp does not send an app-state action: the server fans
+the phone's read receipt out to our other devices as
+`<receipt from="<own pn|lid>:<device>" recipient="<peer>" type="read">` in a
+direct chat and `<receipt from="<group>" participant="<own>" type="read">` in
+a group (`read-self` when the phone has read receipts off). whatsapp-rust
+0.7 emits it as an ordinary `Event::Receipt` with `chat` = `from`, drops the
+`recipient` attribute and leaves `source.is_group` false. So
+`convert::receipt_events` compares the sender (and `sender_alt`) with our
+own PN and LID (`Client::pn` / `Client::lid`): a `read` / `played` from us is
+`Event::ReadElsewhere`, never a tick. In a direct chat the chat is found from
+the message ids (`Store::locate_read`, index `messages_by_id`, schema 10);
+the badge then drops to the incoming messages newer than the newest one
+read (`Store::incoming_after`, `ChatList::read_elsewhere`), in memory and in
+the cache, and never grows. Offline-drained receipts wait for the message
+batch in front of them (`App::deferred`). Reads pending for the open chat
+are dropped so nothing is receipted twice; nothing is ever sent for these
+events. In "Message yourself" the same receipt turns our messages blue.
+"Mark as read / unread" on the phone is the app-state `markChatAsRead`
+action (`regular_low`): read clears up to its `messageRange`, unread shows
+one. Before this, Ferrochat applied the phone's receipts as ticks on our own
+JID and the badges stayed. Notifications already shown are not withdrawn
+(they are not tracked per chat).
+
 ## 5b. Status, communities, groups, stars
 
 * **Status** (`status@broadcast`). Statuses are never a chat. In `translate`
@@ -560,14 +585,13 @@ decodes in-process (memory cannot be given back by closing the viewer).
 | Decline the way the official client does? | Yes: `Client::voip().reject(&offer)` builds the same `<call><reject call-id call-creator/></call>` as WhatsApp Web (`wacore::stanza::call::build_reject`) and clears the ringing state. Always available, no feature needed. |
 | Media (call key, relay, SRTP)? | **Yes, in the pinned crate.** The `voip` feature (`voip-mlow` + `voip-libopus`) enables `whatsapp_rust::voip`: `voip().accept(&offer).audio(mic, speaker).start()` sends `<preaccept>`, decrypts the Signal-encrypted call key, sends `<accept>`, connects to the WhatsApp relay over DTLS/SCTP (`webrtc-dtls`, `webrtc-sctp`) and runs the media engine (RTP, SRTP/WARP key derivation, MLOW / Opus at 16 kHz, 60 ms frames). `voip().call(&peer)` generates the call key, encrypts it to each of the peer's devices and sends the `<offer>`; the relay arrives in the server's offer ack. `voip().terminate(..)` hangs up. With the feature on, an unanswered ringing call also yields `Event::MissedCall { reason: Remote }` and another of our devices answering / declining yields `Event::CallEndedElsewhere`. |
 | Verified against real phones? | Upstream says native Opus (PT 120) was "verified against Android/Web implementations and with a live full-duplex Android call"; MLOW is the compatibility default (`agent_docs/voip_audio_codecs.md` in the crate). Ferrochat itself has **not** been tested with a real account yet. |
-| Video? | The library transports pre-encoded H.264 (Constrained Baseline, Annex-B access units, `CallHandle::start_video` / `accept_video`); camera capture, an H.264 encoder and a decoder are the application's job. Not implemented (§8.4). |
+| Video? | The library transports pre-encoded H.264 (Constrained Baseline, Annex-B access units: `.video(source, sink)` on the call / answer builders, `CallHandle::start_video` / `accept_video` / `stop_video` mid-call) and runs the `<video state>` negotiation; camera capture, the encoder and the decoder are the application's. Implemented for 1:1 calls (§8.4). |
 | Group calls? | The library has group / call-link facades; not wired in Ferrochat (ring + Decline only). |
 | Upstream after 0.7.0 | `main` (2026-11-24) keeps improving VoIP (MLOW low-rate decoding, relay candidate fixes, group keyframe requests) but is unreleased and breaking (chrono removed, relay dialler split into `voip-relay-native`); Ferrochat stays on the crates.io release. |
 | Other open-source stacks | Baileys (TypeScript) and whatsmeow (Go) only parse call offers / terminations and reject calls; neither carries media. No reverse engineering or WhatsApp binaries were used here: everything goes through the library's public API. |
 
-**Verdict:** voice calls are feasible with the pinned library and are
-implemented; video needs camera capture plus an H.264 encoder/decoder and is
-not.
+**Verdict:** 1:1 voice and video calls (camera and screen share) are
+feasible with the pinned library and are implemented; group calls are not.
 
 ### 8.2 Event mapping
 
@@ -581,9 +605,12 @@ not.
 | `CallEndedElsewhere` | `Elsewhere { accepted }` | ringing stops; "Answered on another device" / declined bubble |
 | `CallEvent::RelayAllocated` / accept finished | `Connected` | timer starts |
 | `CallHandle::wait_ended` | `MediaEnded { error }` | call ends; relay failures toast |
+| `CallEvent::VideoStateChanged` | `PeerVideo { change }` (`net::call::peer_video_change`) | `Enabled`/`UpgradeAccept` → peer camera on; `Stopped`/`Paused` → "Camera off"; `UpgradeRequestV2` with a token → "… wants to switch to video" (the token is kept in `CallBook` for `accept_video`); `UpgradeReject*` → our request refused; `Disabled`/`UpgradeCancel*`/`Error` → back to voice |
+| `CallEvent::RtcpReceived` (PSFB fmt 1 PLI / fmt 4 FIR on our video SSRC; receiver reports) | `VideoFeedback { keyframe, loss }` | keyframe request to the encoder; quality ladder (`call::video::Adapter`) |
+| `CallEvent::OutboundMediaDropped { video_access_units }` | `VideoFeedback { dropped }` | step down the quality ladder |
 
-Transport, relay latency and video-state stanzas are handled inside the
-library. The pure state machine is `call::Calls` (`src/call/mod.rs`); the
+Transport and relay latency stanzas are handled inside the library, as is
+the `<video>` handshake itself (typed acks, the 5 s upgrade timeout). The pure state machine is `call::Calls` (`src/call/mod.rs`); the
 app glue is `app/call.rs`, the library glue `net/call.rs`.
 
 ### 8.3 What we send
@@ -595,6 +622,17 @@ app glue is `app/call.rs`, the library glue `net/call.rs`.
 | Call (header phone button, or a click on a call bubble) | `voip().call(&peer).audio(..).start()` |
 | Hang up / cancel / 60 s without answer | `voip().terminate(call_id, peer, creator)` then `CallHandle::hangup` |
 | Mute | `CallHandle::set_muted` (the engine sends comfort noise) |
+| Video call (header video button) | `voip().call(&peer).audio(..).video(source, sink).start()` |
+| Answer a video call with video ("Video"; "Voice" answers as above) | `voip().accept(&offer).audio(..).video(source, sink).start()` |
+| Switch a voice call to video | `CallHandle::start_video(source, sink)` (`<video state=11>`; our video is held until the peer accepts, 5 s timeout in the library) |
+| Accept the peer's switch to video | `CallHandle::accept_video(token, source, sink)` |
+| Back to voice | `CallHandle::stop_video()` (`<video state=6>`, releases both directions) |
+| Share screen / stop | the screen replaces the camera in our video; `CallHandle::start_screen_share(None)` / `stop_screen_share()` are called too, but 0.7 only signals them in group calls and refuses before sending anything on a 1:1 call |
+| Camera off / on | no stanza: black frames keep the stream and the peer's decoder alive (0.7 has no "pause" API) |
+
+The video source is `net::call::Source`: our access units at a fixed
+20 fps RTP step (`VIDEO_FPS`, WhatsApp's own top rate); the sink converts
+the library's `VideoFrame`s into `PeerFrame`s (keyframe flag, orientation).
 
 Audio: `cpal` (through rodio) on its own threads, down-mixed and linearly
 resampled to 16 kHz mono, cut into 960-sample frames; received frames are
@@ -607,16 +645,79 @@ written through the normal message path: a missed incoming call is unread
 and notifies, the rest is history. History sync adds `callLogMesssage`
 messages and the `CALL_MISSED_*` stubs.
 
-### 8.4 Not implemented
+### 8.4 Video pipeline
 
-* **Video calls.** The video button explains it (toast) instead of
-  pretending; an incoming video call can be answered as voice only.
-  Needed: camera capture (PipeWire camera portal / V4L2), an H.264
-  Constrained Baseline encoder and a decoder (OpenH264 is only allowed in
-  the `ferrochat-player` helper, so this means a capture/encode helper
-  process), frame transport to the UI as `image::Handle`s, and the
-  in-call video layout. Estimate: 1–2 weeks plus testing with real phones.
-* **Group calls**: ring and Decline only ("answer on your phone").
+`ferrochat` links no codec (CLAUDE.md), so the video side of a call runs
+in the existing helper, `ferrochat-player --call` (one binary to ship and
+check, OpenH264 compiled once), started only when a call gets video and
+killed when it ends, when it goes back to voice and on quit:
+
+```text
+camera (portal+PipeWire / V4L2) ─┐                        ┌─ library .video() source (4 AUs)
+screen (ScreenCast portal)  ─────┼─ I420 ─ scale ─ OpenH264 ┤
+black / test pattern ────────────┘   (20 Hz clock)          └─ self view RGBA (≤ 320x240)
+library sink ─ PeerFrame (8) ─ OpenH264 decode ─ rotate ─ RGBA (≤ 1280x720) ─ image::Handle in update
+```
+
+* IPC (`media::call_proto`): tag + `u32` length frames both ways, checked
+  before allocating. App side (`call::helper`): our access units go to the
+  library through a 4-slot channel (full: drop it and ask for a keyframe),
+  peer units queue 8 deep (oldest dropped), pictures are newest-wins slots
+  that wake the UI once per new picture. Nothing blocks the UI or audio.
+* Encoder: Baseline profile, the SPS marked Constrained Baseline
+  (`constraint_set0..2`, level ≥ 3.1, like WhatsApp's `avc1.42E01F`),
+  bitrate rate control, no frame skipping (one unit per tick, or the RTP
+  clock drifts), SPS/PPS repeated with every IDR. Keyframes
+  (`call::video::Keyframes`): the first frame, on PLI/FIR (at most one per
+  300 ms) and every 4 s.
+* Quality (`call::video::Adapter`, driven by RTCP loss and relay drops):
+  320x180 / 480x270 / **640x360** (start) / 960x540 / 1280x720 at
+  0.2–1.6 Mbit/s; down at > 10 % loss or any relay drop, up after 10 s
+  under 2 %. Screens get one rung bigger (sharper text), up to 1280 wide.
+* Capture: the default camera is the Camera portal's (PipeWire; it also
+  sees libcamera-only cameras) and else the first V4L2 device; the picker
+  lists both (`pw:<node>`, `v4l2:<path>`). MJPEG cameras run at 720p
+  (decoded with `image`), YUYV / NV12 / I420 at 480p. Screen share is the
+  ScreenCast portal (monitor or window, cursor embedded) and a PipeWire
+  stream (BGRx/RGBx/BGRA/RGBA/YUY2/NV12/I420, SHM buffers). PipeWire is
+  `dlopen`ed (`libpipewire-0.3.so.0`), never linked: the helper still
+  starts, plays videos and uses V4L2 without it. Cancelling the picker or
+  the compositor ending the share brings the camera back.
+* The peer's picture is rotated by the `<video device_orientation>` the
+  library reports (90° steps).
+* `--mock` runs the helper on generated test patterns and the fake client
+  loops our video back as the peer's; screenshots draw the patterns in
+  the app (no helper). Tests open no camera or portal
+  (`tests/call_video.rs` encodes and decodes the pattern through the real
+  helper and the app-side plumbing).
+
+### 8.5 Verified, and what needs a real phone
+
+Verified here: the state machine (`call::Calls`), the library mapping
+(video states, RTCP feedback), the IPC framing, the encoder output
+(Annex-B, IDR first, constrained SPS flags), a full encode → app plumbing
+→ decode loop of the test pattern, the PipeWire consumer against a real
+PipeWire + WirePlumber with a `videotestsrc` node, and the UI in `--mock`.
+
+Not verifiable without a WhatsApp account and phone (owner checklist in
+the PR): that phones decode our stream and we theirs; which way
+`device_orientation` turns (flip `call::rotation` in the helper if a phone
+in portrait shows sideways or upside down); the voice → video upgrade in
+both directions; what the phone shows when our camera is off (black, by
+design) and while we share the screen (plain video: 0.7 cannot send the
+1:1 screen-share marker); keyframe recovery after packet loss; the
+quality ladder on a real link. Camera portal and ScreenCast portal flows
+need a desktop session (KDE / GNOME) and a camera.
+
+### 8.6 Not implemented
+
+* **Group calls**: ring and Decline only ("answer on your phone"); group
+  video likewise.
+* **Refusing the peer's switch to video**: the library has no call for it;
+  "Not now" just hides the prompt and the peer's request times out.
+* **The peer's 1:1 screen-share marker**: 0.7 only surfaces
+  `ScreenShareChanged` in group calls; a phone sharing its screen simply
+  shows as video.
 * **Second incoming call while busy**: not shown; logged as missed.
 * **Device pickers, echo cancellation, network-quality indicator.**
 

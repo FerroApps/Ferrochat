@@ -43,6 +43,7 @@ pub mod picker;
 #[cfg(test)]
 mod picker_flows;
 pub mod pictures;
+mod read_sync;
 #[cfg(test)]
 mod reupload_flows;
 #[cfg(test)]
@@ -56,7 +57,7 @@ mod update_flows;
 mod updates;
 pub mod window;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -305,8 +306,10 @@ pub struct App {
     offline_attempt: u32,
     /// Calls: the ringing / current call and the logged call ids.
     pub(crate) calls: crate::call::Calls,
-    /// Audio devices and ringtone of the current call.
+    /// Audio devices, ringtone and video helper of the current call.
     call_media: call::CallMedia,
+    /// Pictures and camera list of the video call view.
+    pub(crate) call_view: call::CallView,
     /// The video viewer (at most one: one decoder at a time).
     pub(crate) video: Option<video::VideoView>,
     video_session: u32,
@@ -575,6 +578,7 @@ impl App {
             archived_view: false,
             calls: crate::call::Calls::default(),
             call_media: call::CallMedia::default(),
+            call_view: call::CallView::default(),
             video: None,
             video_session: 0,
             video_fullscreen: false,
@@ -716,7 +720,14 @@ impl App {
                         _,
                     )) => 5000,
                     // Call bubbles are stored, then the call rings.
-                    Some((ScreenshotTarget::Call | ScreenshotTarget::CallActive, _)) => 6000,
+                    Some((
+                        ScreenshotTarget::Call
+                        | ScreenshotTarget::CallActive
+                        | ScreenshotTarget::VideoCall
+                        | ScreenshotTarget::VideoCallShare
+                        | ScreenshotTarget::IncomingVideo,
+                        _,
+                    )) => 6000,
                     // Scenes that wait for statuses, stars or communities.
                     Some((t, _)) if t.is_nav() => 6000,
                     _ => 2500,
@@ -770,6 +781,9 @@ impl App {
                 video::video_stream,
             ));
         }
+        if let Some(key) = self.call_video_key() {
+            subs.push(Subscription::run_with(key, call::call_video_stream));
+        }
         if self.calls.busy() {
             subs.push(
                 iced::time::every(Duration::from_secs(1))
@@ -820,6 +834,7 @@ impl App {
             }
             Message::Quit => self.quit(),
             Message::Update(m) => self.on_update(m),
+            Message::CallVideo(m) => self.on_call_video(*m),
             Message::Video(m) => {
                 self.on_video_event(*m);
                 self.status_after_video()
@@ -1800,7 +1815,10 @@ impl App {
 
     fn on_net(&mut self, ev: Event) -> Task<Message> {
         tracing::debug!(event = ?ev, "net event");
-        let ev = if matches!(ev, Event::Reaction { .. } | Event::Edited { .. }) {
+        let ev = if matches!(
+            ev,
+            Event::Reaction { .. } | Event::Edited { .. } | Event::ReadElsewhere { .. }
+        ) {
             match self.defer_if_inserting(ev) {
                 Ok(()) => return Task::none(),
                 Err(ev) => ev,
@@ -2016,11 +2034,11 @@ impl App {
                 }
                 return store_task(&self.store, move |s| s.set_unread(&chat, n));
             }
-            Event::ChatRead { chat } => {
+            Event::ChatRead { chat, upto } => {
                 let chat = self.lid_map.normalize(&chat);
-                self.chats.mark_read(&chat);
-                return store_task(&self.store, move |s| s.set_unread(&chat, 0));
+                return self.read_upto(chat, upto);
             }
+            Event::ReadElsewhere { chat, ids, .. } => return self.on_read_elsewhere(chat, ids),
             Event::ChatCleared {
                 chat,
                 keep_starred,
@@ -2349,6 +2367,24 @@ impl App {
         }
         tasks.push(self.auto_download_images());
         tasks.push(self.send_pending_reads());
+        if counts {
+            // Keep the cached counters in step, so a restart shows the same
+            // badges (and a later "read on the phone" has the right base).
+            let touched: BTreeSet<&str> = messages
+                .iter()
+                .filter(|m| !m.from_me && fresh.contains(&m.id))
+                .map(|m| m.chat.as_str())
+                .collect();
+            let counters: Vec<(String, u32)> = touched
+                .into_iter()
+                .filter_map(|c| self.chats.get(c).map(|e| (c.to_string(), e.meta.unread)))
+                .collect();
+            if !counters.is_empty() {
+                tasks.push(store_task(&self.store, move |s| {
+                    counters.iter().try_for_each(|(c, n)| s.set_unread(c, *n))
+                }));
+            }
+        }
         tasks.push(self.want_visible_avatars());
         if counts && self.cfg.screenshot.is_none() {
             let notify: Vec<&ChatMessage> = messages
@@ -2518,6 +2554,7 @@ impl App {
                 let applied = self.apply_stored_messages(messages, new_ids, origin);
                 return Task::batch([applied, self.replay_deferred()]);
             }
+            Done::ReadElsewhere { mark, ids } => return self.apply_read_elsewhere(mark, ids),
             Done::Poster { chat, id, result } => return self.on_poster(chat, id, result),
             Done::ViewerImage { id, result } => self.on_viewer_image(id, result),
             Done::Info(d) => return self.on_info(*d),
@@ -2857,6 +2894,15 @@ impl App {
             }
             ScreenshotTarget::Call => v.extend(call::scene(&c.chat, false)),
             ScreenshotTarget::CallActive => v.extend(call::scene(&c.chat, true)),
+            ScreenshotTarget::VideoCall => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Active));
+            }
+            ScreenshotTarget::VideoCallShare => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Sharing));
+            }
+            ScreenshotTarget::IncomingVideo => {
+                v.extend(call::video_scene(&c.chat, call::VideoScene::Incoming));
+            }
             ScreenshotTarget::Select | ScreenshotTarget::Forward => {
                 if let (Some(a), Some(b)) = (find("Mira esto"), find("Llevo yo el café")) {
                     v.push(ui(Ui::Forward(forward::Fwd::Select(b))));
