@@ -259,14 +259,11 @@ impl App {
         self.window.tray_up
     }
 
-    /// Chats with unread messages, muted chats excluded.
+    /// Chats with unread messages: the same count as the Chats icon on the
+    /// rail (archived and muted chats and status / channel pseudo-chats
+    /// excluded, like WhatsApp Desktop).
     pub(crate) fn unread_chats(&self) -> u32 {
-        let now = super::now_secs();
-        self.chats
-            .entries
-            .iter()
-            .filter(|e| e.meta.unread > 0 && !e.meta.is_muted(now))
-            .count() as u32
+        self.chats.unread_chats(super::now_secs()) as u32
     }
 
     /// What the tray should currently show.
