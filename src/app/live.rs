@@ -1,6 +1,7 @@
 //! Typing indicators and presence: pure state machines (unit-tested, no
 //! iced, no I/O).
 
+use crate::i18n::{tr, trf};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -100,22 +101,34 @@ pub fn typing_label(names: &[(String, ChatState)], group: bool) -> Option<String
         return None;
     }
     let recording = names.iter().all(|(_, s)| *s == ChatState::Recording);
-    let what = if recording {
-        "recording audio…"
-    } else {
-        "typing…"
-    };
+    let single = names.len() == 1;
     if !group {
-        return Some(what.to_string());
+        return Some(
+            if recording {
+                tr("recording audio…")
+            } else {
+                tr("typing…")
+            }
+            .to_string(),
+        );
     }
-    let verb = if names.len() == 1 { "is" } else { "are" };
     let who = match names {
         [(a, _)] => a.clone(),
-        [(a, _), (b, _)] => format!("{a} and {b}"),
-        [(a, _), rest @ ..] => format!("{a} and {} others", rest.len()),
+        [(a, _), (b, _)] => trf(tr("{a} and {b}"), &[("a", a), ("b", b)]),
+        [(a, _), rest @ ..] => trf(
+            tr("{a} and {count} others"),
+            &[("a", a), ("count", &rest.len())],
+        ),
         [] => return None,
     };
-    Some(format!("{who} {verb} {what}"))
+    // Each verb form is its own sentence (number and gender agreement).
+    let line = match (single, recording) {
+        (true, false) => trf(tr("{who} is typing…"), &[("who", &who)]),
+        (true, true) => trf(tr("{who} is recording audio…"), &[("who", &who)]),
+        (false, false) => trf(tr("{who} are typing…"), &[("who", &who)]),
+        (false, true) => trf(tr("{who} are recording audio…"), &[("who", &who)]),
+    };
+    Some(line)
 }
 
 /// Our own "composing" presence, throttled so a stream of keystrokes

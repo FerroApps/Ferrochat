@@ -5,6 +5,7 @@
 //! `linux.rs`; Windows and macOS get a stub that reports "no tray" (not
 //! implemented), so the app there closes to quit as before.
 
+use crate::i18n::{tr, trf};
 use std::sync::OnceLock;
 
 use tokio::sync::watch;
@@ -43,6 +44,8 @@ pub struct TrayModel {
     pub muted: bool,
     /// Launch minimized to the tray.
     pub start_minimized: bool,
+    /// Interface language: a change makes the tray rebuild its labels.
+    pub lang: crate::i18n::Lang,
 }
 
 /// The tray's StatusNotifierItem status.
@@ -82,8 +85,8 @@ impl TrayModel {
     pub fn tooltip(&self) -> String {
         match self.unread_chats {
             0 => "Ferrochat".to_string(),
-            1 => "Ferrochat \u{2014} 1 unread chat".to_string(),
-            n => format!("Ferrochat \u{2014} {n} unread chats"),
+            1 => tr("Ferrochat — 1 unread chat").to_string(),
+            n => trf(tr("Ferrochat — {count} unread chats"), &[("count", &n)]),
         }
     }
 
@@ -101,26 +104,26 @@ impl TrayModel {
         vec![
             MenuEntry::Item {
                 label: if self.window_visible {
-                    "Hide Ferrochat"
+                    tr("Hide Ferrochat")
                 } else {
-                    "Show Ferrochat"
+                    tr("Show Ferrochat")
                 },
                 cmd: TrayCmd::Toggle,
             },
             MenuEntry::Separator,
             MenuEntry::Check {
-                label: "Mute notifications",
+                label: tr("Mute notifications"),
                 checked: self.muted,
                 cmd: TrayCmd::ToggleMute,
             },
             MenuEntry::Check {
-                label: "Start minimized to tray",
+                label: tr("Start minimized to tray"),
                 checked: self.start_minimized,
                 cmd: TrayCmd::ToggleStartMinimized,
             },
             MenuEntry::Separator,
             MenuEntry::Item {
-                label: "Quit",
+                label: tr("Quit"),
                 cmd: TrayCmd::Quit,
             },
         ]

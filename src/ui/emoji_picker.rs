@@ -4,6 +4,7 @@
 //! drawn with the bundled Twemoji font. The GIF and Stickers tabs are in
 //! [`gifs`] and [`stickers`] (state in `app/picker.rs`).
 
+use crate::i18n::tr;
 use iced::widget::{
     Space, button, column, container, image, mouse_area, row, scrollable, stack, text, text_input,
 };
@@ -40,9 +41,9 @@ pub fn view(app: &App) -> El<'_> {
     };
     let tabs = container(
         row![
-            tab("Emoji", Tab::Emoji),
-            tab("GIF", Tab::Gifs),
-            tab("Stickers", Tab::Stickers),
+            tab(tr("Emoji"), Tab::Emoji),
+            tab(tr("GIF"), Tab::Gifs),
+            tab(tr("Stickers"), Tab::Stickers),
         ]
         .spacing(8),
     )
@@ -92,7 +93,7 @@ fn emoji_tab(app: &App) -> El<'_> {
     let search = container(
         row![
             icon(Icon::Search, 16.0, p.text_secondary),
-            text_input("Search emoji", &app.emoji.query)
+            text_input(tr("Search emoji"), &app.emoji.query)
                 .id(emoji::SEARCH_ID)
                 .on_input(|q| Message::Ui(Ui::EmojiSearch(q)))
                 .size(m.text)
@@ -111,7 +112,7 @@ fn emoji_tab(app: &App) -> El<'_> {
     let empty = sections.iter().all(|s| s.emoji.is_empty());
     for s in sections {
         let title = if searching {
-            "Search results"
+            tr("Search results")
         } else {
             s.category.title()
         };
@@ -149,9 +150,13 @@ fn emoji_tab(app: &App) -> El<'_> {
     }
     if searching && empty {
         grid = grid.push(
-            container(text("No emoji found").size(m.text).color(p.text_secondary))
-                .padding(20)
-                .center_x(Length::Fill),
+            container(
+                text(tr("No emoji found"))
+                    .size(m.text)
+                    .color(p.text_secondary),
+            )
+            .padding(20)
+            .center_x(Length::Fill),
         );
     }
     let body = scrollable(grid.padding([0.0, emoji::GRID_PAD / 2.0]))
@@ -249,11 +254,11 @@ fn stickers(app: &App) -> El<'_> {
             .height(160)
             .content_fit(ContentFit::Contain);
         let actions = row![
-            button(text("Cancel").size(14))
+            button(text(tr("Cancel")).size(14))
                 .padding([8, 18])
                 .style(theme::link_button(t))
                 .on_press(Message::Ui(Ui::Picker(PickerUi::DraftCancel))),
-            button(text("Send sticker").size(14).font(INTER_MEDIUM))
+            button(text(tr("Send sticker")).size(14).font(INTER_MEDIUM))
                 .padding([8, 18])
                 .style(theme::primary_button(t))
                 .on_press(Message::Ui(Ui::Picker(PickerUi::DraftSend))),
@@ -273,7 +278,7 @@ fn stickers(app: &App) -> El<'_> {
     let create = button(
         column![
             icon(Icon::Plus, 26.0, p.accent),
-            text("Create").size(12).color(p.text_secondary)
+            text(tr("Create")).size(12).color(p.text_secondary)
         ]
         .spacing(4)
         .align_x(Alignment::Center),
@@ -285,7 +290,7 @@ fn stickers(app: &App) -> El<'_> {
     .on_press(Message::Ui(Ui::Picker(PickerUi::CreateSticker)));
     let mut body = column![];
     if !pk.shown_favourites.is_empty() {
-        body = body.push(section_title(app, "Favourites"));
+        body = body.push(section_title(app, tr("Favourites")));
         body = body.push(grid(
             pk.shown_favourites
                 .iter()
@@ -294,20 +299,20 @@ fn stickers(app: &App) -> El<'_> {
             cols,
         ));
     }
-    body = body.push(section_title(app, "Recent"));
+    body = body.push(section_title(app, tr("Recent")));
     let mut tiles: Vec<El<'_>> = vec![create.into()];
     tiles.extend(pk.shown_stickers.iter().map(|i| sticker_tile(app, i)));
     body = body.push(grid(tiles, cols));
     if pk.shown_stickers.is_empty() {
         body = body.push(note(
             app,
-            "Stickers you send or receive appear here. Right-click one to add it to your favourites."
+            tr("Stickers you send or receive appear here. Right-click one to add it to your favourites.")
                 .into(),
         ));
     } else {
         body = body.push(note(
             app,
-            "Right-click a sticker to add it to or remove it from your favourites.".into(),
+            tr("Right-click a sticker to add it to or remove it from your favourites.").into(),
         ));
     }
     scroll_body(app, body.into())
@@ -329,9 +334,14 @@ fn gif_tile<'a>(app: &'a App, item: &'a ShelfItem, w: f32) -> El<'a> {
             .into(),
     };
     let badge = container(
-        container(text("GIF").size(10).font(INTER_MEDIUM).color(Color::WHITE))
-            .padding([1, 5])
-            .style(theme::rounded(Color::from_rgba(0.0, 0.0, 0.0, 0.55), 4.0)),
+        container(
+            text(tr("GIF"))
+                .size(10)
+                .font(INTER_MEDIUM)
+                .color(Color::WHITE),
+        )
+        .padding([1, 5])
+        .style(theme::rounded(Color::from_rgba(0.0, 0.0, 0.0, 0.55), 4.0)),
     )
     .padding(5)
     .width(Length::Fill)
@@ -380,7 +390,7 @@ fn gifs(app: &App) -> El<'_> {
         KeyState::Present(_) => container(
             row![
                 icon(Icon::Search, 16.0, p.text_secondary),
-                text_input("Search GIFs via GIPHY", &pk.query)
+                text_input(tr("Search GIFs via GIPHY"), &pk.query)
                     .id(emoji::SEARCH_ID)
                     .on_input(|q| Message::Ui(Ui::Picker(PickerUi::Query(q))))
                     .size(m.text)
@@ -404,7 +414,7 @@ fn gifs(app: &App) -> El<'_> {
                 .size(13)
                 .color(p.text_secondary)
                 .width(Length::Fill),
-                button(text("Settings").size(13).font(INTER_MEDIUM))
+                button(text(tr("Settings")).size(13).font(INTER_MEDIUM))
                     .padding([6, 12])
                     .style(theme::link_button(t))
                     .on_press(Message::Ui(Ui::Picker(PickerUi::OpenSettings))),
@@ -430,15 +440,18 @@ fn gifs(app: &App) -> El<'_> {
                     .collect(),
                 cols,
             ));
-            body = body.push(note(app, "Powered by GIPHY".into()));
+            body = body.push(note(app, tr("Powered by GIPHY").into()));
         }
-        Some(Ok(_)) => body = body.push(note(app, "No GIFs found".into())),
+        Some(Ok(_)) => body = body.push(note(app, tr("No GIFs found").into())),
         Some(Err(e)) => body = body.push(note(app, e.clone())),
-        None if pk.searching => body = body.push(note(app, "Searching…".into())),
+        None if pk.searching => body = body.push(note(app, tr("Searching…").into())),
         None => {
-            body = body.push(section_title(app, "Recent"));
+            body = body.push(section_title(app, tr("Recent")));
             if pk.shown_gifs.is_empty() {
-                body = body.push(note(app, "GIFs you send or receive appear here.".into()));
+                body = body.push(note(
+                    app,
+                    tr("GIFs you send or receive appear here.").into(),
+                ));
             } else {
                 body = body.push(grid(
                     pk.shown_gifs.iter().map(|i| gif_tile(app, i, w)).collect(),
@@ -450,7 +463,7 @@ fn gifs(app: &App) -> El<'_> {
     let file = button(
         row![
             icon(Icon::Paperclip, 16.0, p.text_secondary),
-            text("Send a GIF from a file")
+            text(tr("Send a GIF from a file"))
                 .size(13)
                 .color(p.text_primary),
         ]

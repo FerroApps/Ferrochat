@@ -7,6 +7,7 @@
 //! it in the open viewer); dropping it ends the process, which releases the
 //! decoder, its buffers and the audio stream.
 
+use crate::i18n::{tr, trf};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -69,7 +70,7 @@ fn scrub(s: &str) -> String {
         .collect();
     let mut out: String = words.join(" ").chars().take(160).collect();
     if out.is_empty() {
-        out = "unknown error".into();
+        out = tr("unknown error").into();
     }
     out
 }
@@ -152,17 +153,25 @@ pub fn spawn_with(
     file: &Path,
 ) -> Result<(Player, mpsc::UnboundedReceiver<Event>), Failure> {
     let mut child = Command::new(helper)
+        .env("FERRO_LANG", crate::i18n::lang_code())
         .arg(file)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| Failure::Unavailable(format!("cannot start the video helper: {e}")))?;
+        .map_err(|e| {
+            Failure::Unavailable(trf(
+                tr("cannot start the video helper: {error}"),
+                &[("error", &e)],
+            ))
+        })?;
     let (Some(stdout), Some(stderr), stdin) =
         (child.stdout.take(), child.stderr.take(), child.stdin.take())
     else {
         let _ = child.kill();
-        return Err(Failure::Unavailable("no pipes to the video helper".into()));
+        return Err(Failure::Unavailable(
+            tr("no pipes to the video helper").into(),
+        ));
     };
     let (tx, rx) = mpsc::unbounded_channel();
     // stderr must be drained: a chatty helper with a full pipe would
@@ -246,7 +255,7 @@ pub fn spawn_with(
                 .map(|g| g.clone())
                 .ok()
                 .filter(|l| !l.is_empty())
-                .unwrap_or_else(|| "the helper exited".into());
+                .unwrap_or_else(|| tr("the helper exited").into());
             let _ = tx.send(Event::Failed(Failure::Unavailable(line)));
         }
     });
@@ -313,8 +322,12 @@ pub async fn probe_with(
             }
             Ok(Some(Event::Failed(f))) => break Err(f),
             Ok(Some(_)) => {}
-            Ok(None) => break Err(Failure::Broken("the helper ended without a picture".into())),
-            Err(_) => break Err(Failure::Broken("no picture in time".into())),
+            Ok(None) => {
+                break Err(Failure::Broken(
+                    tr("the helper ended without a picture").into(),
+                ));
+            }
+            Err(_) => break Err(Failure::Broken(tr("no picture in time").into())),
         }
     };
     // Dropping the player ends the helper process.
@@ -333,8 +346,9 @@ pub async fn first_frame_with(
 
 fn find_helper() -> Result<PathBuf, Failure> {
     helper_path().ok_or_else(|| {
-        Failure::Unavailable(format!(
-            "the {HELPER_NAME} helper was not found next to Ferrochat"
+        Failure::Unavailable(trf(
+            tr("the {helper} helper was not found next to Ferrochat"),
+            &[("helper", &HELPER_NAME)],
         ))
     })
 }
@@ -364,6 +378,7 @@ pub async fn gif_to_mp4_with(
     wait: std::time::Duration,
 ) -> Result<(), Failure> {
     let child = tokio::process::Command::new(helper)
+        .env("FERRO_LANG", crate::i18n::lang_code())
         .arg(super::gifv::ENCODE_FLAG)
         .arg(gif)
         .arg(mp4)
@@ -372,10 +387,15 @@ pub async fn gif_to_mp4_with(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| Failure::Unavailable(format!("cannot start the video helper: {e}")))?;
+        .map_err(|e| {
+            Failure::Unavailable(trf(
+                tr("cannot start the video helper: {error}"),
+                &[("error", &e)],
+            ))
+        })?;
     let out = tokio::time::timeout(wait, child.wait_with_output())
         .await
-        .map_err(|_| Failure::Broken("the GIF took too long to convert".into()))?
+        .map_err(|_| Failure::Broken(tr("the GIF took too long to convert").into()))?
         .map_err(|e| Failure::Broken(e.to_string()))?;
     if out.status.success() {
         return Ok(());
@@ -383,7 +403,7 @@ pub async fn gif_to_mp4_with(
     let line = String::from_utf8_lossy(&out.stderr)
         .lines()
         .last()
-        .unwrap_or("the converter failed")
+        .unwrap_or(tr("the converter failed"))
         .chars()
         .take(300)
         .collect::<String>();
@@ -398,8 +418,9 @@ pub async fn gif_to_mp4(gif: &Path, mp4: &Path, wait: std::time::Duration) -> Re
 /// Starts the helper found by [`helper_path`].
 pub fn spawn(file: &Path) -> Result<(Player, mpsc::UnboundedReceiver<Event>), Failure> {
     let helper = helper_path().ok_or_else(|| {
-        Failure::Unavailable(format!(
-            "the {HELPER_NAME} helper was not found next to Ferrochat"
+        Failure::Unavailable(trf(
+            tr("the {helper} helper was not found next to Ferrochat"),
+            &[("helper", &HELPER_NAME)],
         ))
     })?;
     spawn_with(&helper, file)

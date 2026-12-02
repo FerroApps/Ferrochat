@@ -57,6 +57,8 @@ impl Message {
 /// User input.
 #[derive(Debug, Clone)]
 pub enum Ui {
+    /// Interface language picked in Settings.
+    Language(crate::i18n::LangPref),
     /// Search box edited.
     Search(String),
     /// Filter chip clicked.

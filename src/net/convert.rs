@@ -3,6 +3,7 @@
 //! Everything here is pure and unit-tested; the live client in
 //! [`crate::net::whatsapp`] only glues these functions to the library.
 
+use crate::i18n::tr;
 use whatsapp_rust::wacore::types::presence::ReceiptType;
 use whatsapp_rust::waproto::whatsapp as wa;
 
@@ -129,7 +130,7 @@ pub fn content_from_wa(msg: &wa::Message) -> Option<Content> {
     if let Some(doc) = m.document_message.as_option() {
         let file_name = non_empty(doc.file_name.as_ref())
             .or_else(|| non_empty(doc.title.as_ref()))
-            .unwrap_or_else(|| "Document".into());
+            .unwrap_or_else(|| tr("Document").into());
         return Some(Content::Document {
             file_name,
             mimetype: doc.mimetype.clone().unwrap_or_default(),

@@ -7,6 +7,7 @@
 //! * Library events are forwarded through a channel and converted to
 //!   [`super::Event`]s by the pure functions in [`super::convert`].
 
+use crate::i18n::{tr, trf};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1391,7 +1392,7 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
         WaEvent::ConnectFailure(f) => {
             if f.reason.is_logged_out() {
                 vec![Event::LoggedOut {
-                    reason: "WhatsApp ended this session. Link the device again.".into(),
+                    reason: tr("WhatsApp ended this session. Link the device again.").into(),
                 }]
             } else if f.reason.should_reconnect() {
                 *attempt += 1;
@@ -1400,12 +1401,18 @@ fn translate(ev: &WaEvent, client: &Client, attempt: &mut u32) -> Vec<Event> {
                 })]
             } else {
                 vec![Event::Connection(Connection::Offline {
-                    reason: format!("WhatsApp refused the connection ({:?}).", f.reason),
+                    reason: trf(
+                        tr("WhatsApp refused the connection ({reason})."),
+                        &[("reason", &format!("{:?}", f.reason))],
+                    ),
                 })]
             }
         }
         WaEvent::LoggedOut(l) => vec![Event::LoggedOut {
-            reason: format!("This device was unlinked ({:?}).", l.reason),
+            reason: trf(
+                tr("This device was unlinked ({reason})."),
+                &[("reason", &format!("{:?}", l.reason))],
+            ),
         }],
         // Not a logout: the session is still valid, another client took the
         // stream. Never wipe anything here.

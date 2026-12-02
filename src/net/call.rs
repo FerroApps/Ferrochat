@@ -14,6 +14,7 @@
 //! * Call history in chats: `callLogMesssage` messages and the
 //!   `CALL_MISSED_*` history stubs become [`Content::Call`](super::Content).
 
+use crate::i18n::{tr, trf};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -74,14 +75,14 @@ impl CallLog {
     /// direction (the bubble side already shows it).
     pub fn title(&self, incoming: bool) -> String {
         let kind = match (self.group, self.video) {
-            (false, false) => "voice call",
-            (false, true) => "video call",
-            (true, false) => "group voice call",
-            (true, true) => "group video call",
+            (false, false) => tr("voice call"),
+            (false, true) => tr("video call"),
+            (true, false) => tr("group voice call"),
+            (true, true) => tr("group video call"),
         };
         match self.outcome {
-            CallOutcome::Missed if incoming => format!("Missed {kind}"),
-            CallOutcome::Declined if incoming => format!("Declined {kind}"),
+            CallOutcome::Missed if incoming => trf(tr("Missed {kind}"), &[("kind", &kind)]),
+            CallOutcome::Declined if incoming => trf(tr("Declined {kind}"), &[("kind", &kind)]),
             _ => capitalize(kind),
         }
     }
@@ -90,11 +91,13 @@ impl CallLog {
     pub fn detail(&self, incoming: bool) -> String {
         match self.outcome {
             CallOutcome::Answered => talk_time(self.seconds),
-            CallOutcome::Missed | CallOutcome::Declined if incoming => "Click to call back".into(),
-            CallOutcome::Missed | CallOutcome::NoAnswer => "No answer".into(),
-            CallOutcome::Declined => "Declined".into(),
-            CallOutcome::Elsewhere => "Answered on another device".into(),
-            CallOutcome::Failed => "Couldn't connect".into(),
+            CallOutcome::Missed | CallOutcome::Declined if incoming => {
+                tr("Click to call back").into()
+            }
+            CallOutcome::Missed | CallOutcome::NoAnswer => tr("No answer").into(),
+            CallOutcome::Declined => tr("Declined").into(),
+            CallOutcome::Elsewhere => tr("Answered on another device").into(),
+            CallOutcome::Failed => tr("Couldn't connect").into(),
         }
     }
 
@@ -125,14 +128,17 @@ fn capitalize(s: &str) -> String {
 /// "45 sec", "2 min", "1 hr 5 min" like the official call bubbles.
 pub fn talk_time(seconds: u32) -> String {
     match seconds {
-        0..60 => format!("{seconds} sec"),
-        60..3600 => format!("{} min", seconds / 60),
+        0..60 => trf(tr("{seconds} sec"), &[("seconds", &seconds)]),
+        60..3600 => trf(tr("{minutes} min"), &[("minutes", &(seconds / 60))]),
         _ => {
             let (h, m) = (seconds / 3600, seconds % 3600 / 60);
             if m == 0 {
-                format!("{h} hr")
+                trf(tr("{hours} hr"), &[("hours", &h)])
             } else {
-                format!("{h} hr {m} min")
+                trf(
+                    tr("{hours} hr {minutes} min"),
+                    &[("hours", &h), ("minutes", &m)],
+                )
             }
         }
     }

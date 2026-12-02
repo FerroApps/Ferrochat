@@ -5,6 +5,7 @@
 //! [`crate::net::convert`], so the rest of the app (and the fake client) only
 //! ever sees these.
 
+use crate::i18n::{tr, trf};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -197,14 +198,14 @@ impl Content {
             }
             Content::Image { caption, .. } => match caption {
                 Some(c) if !c.is_empty() => format!("📷 {c}"),
-                _ => "📷 Photo".into(),
+                _ => tr("📷 Photo").into(),
             },
             Content::Document { file_name, .. } => format!("📄 {file_name}"),
             Content::Video {
                 caption, gif: true, ..
             } => match caption {
                 Some(c) if !c.is_empty() => format!("GIF {c}"),
-                _ => "GIF".into(),
+                _ => tr("GIF").into(),
             },
             Content::Video {
                 caption, seconds, ..
@@ -212,14 +213,14 @@ impl Content {
                 Some(c) if !c.is_empty() => format!("🎥 {c}"),
                 _ => format!("🎥 {}", format_duration(*seconds)),
             },
-            Content::Sticker { .. } => "Sticker".into(),
+            Content::Sticker { .. } => tr("Sticker").into(),
             Content::Voice { seconds, ptt, .. } => {
                 let label = if *ptt { "🎤" } else { "🎵" };
                 format!("{label} {}", format_duration(*seconds))
             }
-            Content::Unsupported(kind) => format!("Unsupported message: {kind}"),
-            Content::ViewOnce => "👁 View once message".into(),
-            Content::Deleted => "🚫 This message was deleted".into(),
+            Content::Unsupported(kind) => trf(tr("Unsupported message: {kind}"), &[("kind", kind)]),
+            Content::ViewOnce => tr("👁 View once message").into(),
+            Content::Deleted => tr("🚫 This message was deleted").into(),
             // Direction-neutral wording; the chat list adds "You:" for ours.
             Content::Call(c) => c.preview(true),
         }
@@ -825,7 +826,7 @@ pub fn fallback_name(jid: &str) -> String {
     {
         format_phone(user)
     } else if is_group_jid(jid) {
-        "Group".into()
+        tr("Group").into()
     } else {
         user.to_string()
     }

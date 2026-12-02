@@ -2,6 +2,7 @@
 //! carries out its effects (decline/answer/hang up through the client,
 //! ringtone, notification, audio devices, call bubbles).
 
+use crate::i18n::{tr, trf};
 use iced::Task;
 
 use super::message::{Done, Message, Ui};
@@ -57,8 +58,9 @@ pub enum CallDone {
 }
 
 /// What the video button says until video calls exist.
-pub const VIDEO_UNSUPPORTED: &str =
-    "Video calls are not supported yet. Start a voice call, or call from your phone.";
+pub fn video_unsupported() -> &'static str {
+    tr("Video calls are not supported yet. Start a voice call, or call from your phone.")
+}
 
 /// Audio state of the call (owned by the app, dropped when the call ends).
 #[derive(Debug, Default)]
@@ -95,7 +97,7 @@ impl App {
     pub(super) fn on_call_ui(&mut self, ui: CallUi) -> Task<Message> {
         let t = now();
         let fx = match ui {
-            CallUi::Start { video: true, .. } => vec![Effect::Toast(VIDEO_UNSUPPORTED.into())],
+            CallUi::Start { video: true, .. } => vec![Effect::Toast(video_unsupported().into())],
             CallUi::Start { chat, video: false } => self.calls.start(&chat, t),
             CallUi::Accept => self.calls.accept(t),
             CallUi::Decline => self.calls.decline(t),
@@ -186,9 +188,9 @@ impl App {
                 };
                 Task::perform(async move { c.reject_call(&id).await }, |r| match r {
                     Ok(()) => Message::done(Done::Nothing),
-                    Err(e) => Message::done(Done::Call(CallDone::Failed(format!(
-                        "Couldn't decline the call: {}",
-                        e.user_message()
+                    Err(e) => Message::done(Done::Call(CallDone::Failed(trf(
+                        tr("Couldn't decline the call: {error}"),
+                        &[("error", &e.user_message())],
                     )))),
                 })
             }
@@ -198,9 +200,9 @@ impl App {
                 };
                 Task::perform(async move { c.end_call(&id).await }, |r| match r {
                     Ok(()) => Message::done(Done::Nothing),
-                    Err(e) => Message::done(Done::Call(CallDone::Failed(format!(
-                        "Couldn't hang up: {}",
-                        e.user_message()
+                    Err(e) => Message::done(Done::Call(CallDone::Failed(trf(
+                        tr("Couldn't hang up: {error}"),
+                        &[("error", &e.user_message())],
                     )))),
                 })
             }
@@ -226,7 +228,7 @@ impl App {
                 let Some(c) = self.client.clone() else {
                     return self.on_call_done(CallDone::Started {
                         chat,
-                        result: Err("not connected".into()),
+                        result: Err(tr("not connected").into()),
                     });
                 };
                 Task::perform(
@@ -249,13 +251,14 @@ impl App {
             return Task::none();
         };
         let name = self.chats.resolve(&c.peer, None).plain();
-        let kind = if c.video { "video" } else { "voice" };
+        let kind = if c.video { tr("video") } else { tr("voice") };
         let summary = crate::notify::escape_markup(&if c.group {
             format!("{} @ {}", name, self.chats.plain_name(&c.chat))
         } else {
             name
         });
-        let body = crate::notify::escape_markup(&format!("Incoming {kind} call"));
+        let body =
+            crate::notify::escape_markup(&trf(tr("Incoming {kind} call"), &[("kind", &kind)]));
         let effect = self.window.show();
         let show = self.apply(effect);
         if self.cfg.screenshot.is_some() || self.cfg.mock {

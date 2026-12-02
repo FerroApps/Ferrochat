@@ -10,6 +10,7 @@
 //! in memory after it was looked at. Handles are made in `update`, never in
 //! `view`.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -272,14 +273,14 @@ impl App {
     /// "Save as…": the system save dialog, then the original bytes.
     fn viewer_save(&mut self) -> Task<Message> {
         let Some((bytes, name)) = self.viewer_file() else {
-            self.toast("The photo is still loading.");
+            self.toast(tr("The photo is still loading."));
             return Task::none();
         };
         let dir = self.cfg.downloads_dir.clone();
         Task::perform(
             async move {
                 let Some(file) = rfd::AsyncFileDialog::new()
-                    .set_title("Save photo")
+                    .set_title(tr("Save photo"))
                     .set_directory(&dir)
                     .set_file_name(&name)
                     .save_file()
@@ -303,11 +304,11 @@ impl App {
     /// system image viewer opens it.
     fn viewer_open_external(&mut self) -> Task<Message> {
         let Some((bytes, name)) = self.viewer_file() else {
-            self.toast("The photo is still loading.");
+            self.toast(tr("The photo is still loading."));
             return Task::none();
         };
         if self.cfg.mock {
-            self.toast("Mock mode: nothing is written to disk.");
+            self.toast(tr("Mock mode: nothing is written to disk."));
             return Task::none();
         }
         let dir = self.cfg.downloads_dir.clone();

@@ -6,6 +6,7 @@
 //! checked against the host allowlist; logs never carry query strings
 //! (GitHub's asset URLs are signed).
 
+use crate::i18n::{tr, trf};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -270,13 +271,16 @@ pub fn download(
     let status = resp.status().as_u16();
     if status != 200 {
         tracing::warn!(status, url = %redact(url), "update download refused");
-        return Err(DownloadError::Failed(format!(
-            "download failed (HTTP {status})"
+        return Err(DownloadError::Failed(trf(
+            tr("download failed (HTTP {status})"),
+            &[("status", &status)],
         )));
     }
     let total = header(&resp, "content-length").and_then(|s| s.trim().parse::<u64>().ok());
     if total.is_some_and(|t| t > cap) {
-        return Err(DownloadError::Failed("the download is too large".into()));
+        return Err(DownloadError::Failed(
+            tr("the download is too large").into(),
+        ));
     }
     let mut reader = resp.body_mut().with_config().limit(cap).reader();
     let mut buf = vec![0u8; 64 * 1024];
@@ -293,14 +297,18 @@ pub fn download(
         };
         received += n as u64;
         if received > cap {
-            return Err(DownloadError::Failed("the download is too large".into()));
+            return Err(DownloadError::Failed(
+                tr("the download is too large").into(),
+            ));
         }
         out.write_all(&buf[..n])
             .map_err(|e| DownloadError::Failed(format!("cannot write the download: {e}")))?;
         progress(received, total);
     }
     if total.is_some_and(|t| t != received) {
-        return Err(DownloadError::Failed("the download was cut short".into()));
+        return Err(DownloadError::Failed(
+            tr("the download was cut short").into(),
+        ));
     }
     Ok(received)
 }

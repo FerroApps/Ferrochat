@@ -1,6 +1,7 @@
 //! Call views: the call bubble in a chat and the call panel (incoming call
 //! with Accept / Decline, outgoing / active call with mute and hang up).
 
+use crate::i18n::tr;
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Length};
 
@@ -124,12 +125,12 @@ pub fn panel(app: &App) -> Option<El<'_>> {
     }
     col = col.push(text(c.status(now)).size(14).color(p.text_secondary));
     let note = match c.phase {
-        Phase::Incoming if c.group => {
-            Some("Group calls are not supported yet: answer on your phone.")
-        }
-        Phase::Incoming if c.video => {
-            Some("Video isn't supported yet: you'll answer with voice only.")
-        }
+        Phase::Incoming if c.group => Some(tr(
+            "Group calls are not supported yet: answer on your phone.",
+        )),
+        Phase::Incoming if c.video => Some(tr(
+            "Video isn't supported yet: you'll answer with voice only.",
+        )),
         _ => None,
     };
     if let Some(n) = note {

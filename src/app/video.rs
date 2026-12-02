@@ -1,6 +1,7 @@
 //! The in-app video viewer: opens a video message, downloads it, runs the
 //! player helper and keeps the viewer state (frame, position, volume).
 
+use crate::i18n::tr;
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
@@ -236,11 +237,11 @@ impl App {
             return Task::none();
         };
         let Some(mref) = media else {
-            self.toast("This video is no longer available.");
+            self.toast(tr("This video is no longer available."));
             return Task::none();
         };
         let Some(client) = self.client.clone() else {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         };
         self.video_session = self.video_session.wrapping_add(1);
@@ -378,7 +379,7 @@ impl App {
             Err(e) => {
                 tracing::warn!(error = %e, "video download failed");
                 v.phase = VideoPhase::Failed(
-                    "This video could not be downloaded. Check your connection and try again."
+                    tr("This video could not be downloaded. Check your connection and try again.")
                         .into(),
                 );
                 return;

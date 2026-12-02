@@ -1,6 +1,7 @@
 //! Desktop integration: notifications (D-Bus via `notify-rust`) and opening
 //! files with the system handler.
 
+use crate::i18n::{tr, trf};
 use std::path::Path;
 
 use crate::config::{APP_ID, NotificationPreview};
@@ -41,7 +42,7 @@ pub fn notification_text(
     };
     let body = match mode {
         NotificationPreview::SenderAndPreview => preview.chars().take(160).collect(),
-        NotificationPreview::SenderOnly => "New message".to_string(),
+        NotificationPreview::SenderOnly => tr("New message").to_string(),
     };
     (escape_markup(&summary), escape_markup(&body))
 }
@@ -49,12 +50,16 @@ pub fn notification_text(
 /// One notification for messages drained from the offline queue.
 pub fn summary_text(messages: usize, chats: usize) -> (String, String) {
     let body = if chats == 1 {
-        format!(
-            "{messages} new message{}",
-            if messages == 1 { "" } else { "s" }
-        )
+        if messages == 1 {
+            trf(tr("{messages} new message"), &[("messages", &messages)])
+        } else {
+            trf(tr("{messages} new messages"), &[("messages", &messages)])
+        }
     } else {
-        format!("{messages} new messages in {chats} chats")
+        trf(
+            tr("{messages} new messages in {chats} chats"),
+            &[("messages", &messages), ("chats", &chats)],
+        )
     };
     ("Ferrochat".into(), body)
 }
@@ -102,7 +107,7 @@ pub fn show(summary: &str, body: &str, on_click: Option<OnClick>) {
         let wait = on_click.is_some() && take_waiter_slot();
         if wait {
             // "default" is the action servers invoke when the body is clicked.
-            n.action("default", "Open");
+            n.action("default", tr("Open"));
         }
         match n.show() {
             Ok(handle) if wait => {

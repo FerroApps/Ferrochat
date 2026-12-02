@@ -19,6 +19,7 @@
 //! (`media::detached`). Nothing is loaded until the drawer opens on a tab,
 //! and the tiles are dropped when it closes.
 
+use crate::i18n::{tr, trf};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -401,10 +402,10 @@ fn prepare_gif(
     source: GifSource,
 ) -> Result<Box<Prepared>, String> {
     if mp4.len() as u64 > shelf::MAX_GIF_BYTES {
-        return Err("This GIF is larger than 16 MB.".into());
+        return Err(tr("This GIF is larger than 16 MB.").into());
     }
     let helper = video::helper_path().ok_or_else(|| {
-        "The ferrochat-player helper is missing, so GIFs cannot be prepared.".to_string()
+        tr("The ferrochat-player helper is missing, so GIFs cannot be prepared.").to_string()
     })?;
     let key = shelf::key_of(mp4);
     let path = shelf.path(Kind::Gif, &key);
@@ -455,9 +456,18 @@ fn small_thumb(jpeg: &[u8]) -> Option<Vec<u8>> {
 
 fn gif_failure(f: &Failure) -> String {
     match f {
-        Failure::MissingCodec(c) => format!("This video uses {c}; GIFs must be H.264 MP4s."),
-        Failure::Unavailable(d) => format!("The video helper could not start ({d})."),
-        Failure::Broken(d) => format!("This file cannot be sent as a GIF ({d})."),
+        Failure::MissingCodec(c) => trf(
+            tr("This video uses {codec}; GIFs must be H.264 MP4s."),
+            &[("codec", c)],
+        ),
+        Failure::Unavailable(d) => trf(
+            tr("The video helper could not start ({detail})."),
+            &[("detail", d)],
+        ),
+        Failure::Broken(d) => trf(
+            tr("This file cannot be sent as a GIF ({detail})."),
+            &[("detail", d)],
+        ),
     }
 }
 
@@ -479,7 +489,7 @@ type StickerParts = (ShelfItem, Option<(u32, u32, Vec<u8>)>, Option<Arc<Anim>>);
 
 /// A sticker's shelf entry, bubble still and animation. Blocking.
 fn sticker_parts(bytes: &[u8], key: String) -> Result<StickerParts, String> {
-    let (w, h) = shelf::webp_size(bytes).ok_or("This sticker is not a WebP image.")?;
+    let (w, h) = shelf::webp_size(bytes).ok_or(tr("This sticker is not a WebP image."))?;
     match anim::decode(bytes, &anim::STICKER) {
         Ok(a) => Ok((ShelfItem::sticker(key, w, h, true), None, Some(Arc::new(a)))),
         Err(anim::AnimError::NotAnimated) => {
@@ -487,7 +497,10 @@ fn sticker_parts(bytes: &[u8], key: String) -> Result<StickerParts, String> {
                 shelf::still_rgba(bytes, anim::STICKER.target).map_err(|e| e.to_string())?;
             Ok((ShelfItem::sticker(key, w, h, false), Some(still), None))
         }
-        Err(e) => Err(format!("This sticker cannot be shown ({e:?}).")),
+        Err(e) => Err(trf(
+            tr("This sticker cannot be shown ({error})."),
+            &[("error", &format!("{e:?}"))],
+        )),
     }
 }
 
@@ -684,7 +697,7 @@ impl App {
     fn save_gif_key(&mut self) -> Task<Message> {
         let key = self.picker.key_input.trim().to_string();
         if key.is_empty() || key.len() > 200 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            self.toast("That does not look like a GIPHY API key.");
+            self.toast(tr("That does not look like a GIPHY API key."));
             return Task::none();
         }
         self.picker.key_input.clear();
@@ -739,7 +752,7 @@ impl App {
             move |r| {
                 wrap(PickerDone::Results {
                     generation,
-                    result: r.unwrap_or_else(|| Err("GIF search failed.".into())),
+                    result: r.unwrap_or_else(|| Err(tr("GIF search failed.").into())),
                 })
             },
         )
@@ -784,7 +797,7 @@ impl App {
                         &shelf.path(Kind::Sticker, &key),
                         crate::app::MAX_STICKER_BYTES,
                     )
-                    .map_err(|_| "This sticker is no longer on this computer.".to_string())?;
+                    .map_err(|_| tr("This sticker is no longer on this computer.").to_string())?;
                 prepare_sticker(chat, bytes)
             },
             |r| wrap(PickerDone::Ready(r)),
@@ -816,7 +829,7 @@ impl App {
         Task::perform(
             async {
                 let file = rfd::AsyncFileDialog::new()
-                    .set_title("Create a sticker from a picture")
+                    .set_title(tr("Create a sticker from a picture"))
                     .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "gif"])
                     .pick_file()
                     .await?;
@@ -846,7 +859,7 @@ impl App {
         let Some(chat) = self.open_chat_id() else {
             return Task::none();
         };
-        self.picker.busy = Some("Sending GIF…".into());
+        self.picker.busy = Some(tr("Sending GIF…").into());
         let shelf = self.shelf();
         Task::perform(
             crate::media::detached("gif-send", move || {
@@ -856,7 +869,7 @@ impl App {
             }),
             |r| {
                 wrap(PickerDone::Ready(
-                    r.unwrap_or_else(|| Err("GIF failed.".into())),
+                    r.unwrap_or_else(|| Err(tr("GIF failed.").into())),
                 ))
             },
         )
@@ -878,12 +891,12 @@ impl App {
             crate::media::detached("gif-send", move || {
                 let mp4 = shelf
                     .read(&shelf.path(Kind::Gif, &key), shelf::MAX_GIF_BYTES)
-                    .map_err(|_| "This GIF is no longer on this computer.".to_string())?;
+                    .map_err(|_| tr("This GIF is no longer on this computer.").to_string())?;
                 prepare_gif(&shelf, chat, &mp4, source)
             }),
             |r| {
                 wrap(PickerDone::Ready(
-                    r.unwrap_or_else(|| Err("GIF failed.".into())),
+                    r.unwrap_or_else(|| Err(tr("GIF failed.").into())),
                 ))
             },
         )
@@ -897,8 +910,8 @@ impl App {
         Task::perform(
             async move {
                 let file = rfd::AsyncFileDialog::new()
-                    .set_title("Send a GIF")
-                    .add_filter("GIF or MP4", &["gif", "mp4"])
+                    .set_title(tr("Send a GIF"))
+                    .add_filter(tr("GIF or MP4"), &["gif", "mp4"])
                     .pick_file()
                     .await?;
                 let path = file.path().to_path_buf();
@@ -963,9 +976,9 @@ impl App {
     fn toggle_sticker_favourite(&mut self, item: ShelfItem) -> Task<Message> {
         let now = shelf::toggle_favourite(&mut self.picker.favourites, item);
         self.toast(if now {
-            "Added to favourite stickers"
+            tr("Added to favourite stickers")
         } else {
-            "Removed from favourite stickers"
+            tr("Removed from favourite stickers")
         });
         self.persist_lists()
     }
@@ -1115,7 +1128,7 @@ impl App {
                         Ok((anim, item))
                     })
                     .await
-                    .unwrap_or_else(|| Err("GIF decoder stopped".into()))
+                    .unwrap_or_else(|| Err(tr("GIF decoder stopped").into()))
                 },
                 move |result| wrap(PickerDone::GifAnim { key, result }),
             ));
@@ -1269,10 +1282,11 @@ fn prepare_sticker(chat: String, bytes: Vec<u8>) -> Result<Box<Prepared>, String
 fn make_draft(path: &std::path::Path) -> Result<(Vec<u8>, u32, u32, Vec<u8>), String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len > 40 * 1024 * 1024 {
-        return Err("This picture is too large.".into());
+        return Err(tr("This picture is too large.").into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let webp = shelf::make_sticker(&bytes).map_err(|e| format!("Cannot make a sticker: {e}"))?;
+    let webp = shelf::make_sticker(&bytes)
+        .map_err(|e| trf(tr("Cannot make a sticker: {error}"), &[("error", &e)]))?;
     let (w, h, px) = shelf::still_rgba(&webp, 160).map_err(|e| e.to_string())?;
     Ok((webp, w, h, px))
 }
@@ -1290,7 +1304,7 @@ fn gif_from_file(
         .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
     let mp4 = if is_gif {
         let helper = video::helper_path()
-            .ok_or_else(|| "The ferrochat-player helper is missing.".to_string())?;
+            .ok_or_else(|| tr("The ferrochat-player helper is missing.").to_string())?;
         let dir = shelf.dir(Kind::Gif);
         crate::config::secure_dir(&dir).map_err(|e| e.to_string())?;
         let out = dir.join(format!(".convert-{}.mp4", std::process::id()));
@@ -1301,7 +1315,7 @@ fn gif_from_file(
     } else {
         let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
         if len > shelf::MAX_GIF_BYTES {
-            return Err("This video is larger than 16 MB.".into());
+            return Err(tr("This video is larger than 16 MB.").into());
         }
         std::fs::read(path).map_err(|e| e.to_string())?
     };

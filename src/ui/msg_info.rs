@@ -1,6 +1,7 @@
 //! The "Message info" panel (`app::msg_info`) on the right of the
 //! conversation, where the contact info drawer goes, like WhatsApp Desktop.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Length};
@@ -16,10 +17,13 @@ use crate::net::{Message as ChatMessage, ReceiptStatus};
 /// "Today at 14:05", "Yesterday at 09:12", "Monday at …", "03/11/2026 at …".
 pub fn when(ts: i64, now: i64) -> String {
     let day = match local_day(now) - local_day(ts) {
-        0 => "Today".to_string(),
+        0 => tr("Today").to_string(),
         _ => super::list_time(ts, now),
     };
-    format!("{day} at {}", clock(ts))
+    trf(
+        tr("{day} at {time}"),
+        &[("day", &day), ("time", &clock(ts))],
+    )
 }
 
 fn section<'a>(app: &'a App, body: El<'a>) -> El<'a> {
@@ -41,7 +45,7 @@ fn step<'a>(
     let now = chrono::Utc::now().timestamp();
     let at = match line.and_then(|l| l.at) {
         Some(ts) => when(ts, now),
-        None if line.is_some() => "Time not recorded".into(),
+        None if line.is_some() => tr("Time not recorded").into(),
         None => "—".into(),
     };
     section(
@@ -74,7 +78,7 @@ fn people<'a>(app: &'a App, status: ReceiptStatus, title: &'static str, lines: &
     ]
     .spacing(12);
     if lines.is_empty() {
-        col = col.push(text("Nobody yet").size(13.5).color(p.text_secondary));
+        col = col.push(text(tr("Nobody yet")).size(13.5).color(p.text_secondary));
     }
     for l in lines {
         let name = app.chats.display_name(&l.participant);
@@ -103,19 +107,24 @@ fn body<'a>(app: &'a App, s: &Summary, group: bool) -> El<'a> {
     let mut col = column![].spacing(10).width(Length::Fill);
     if group {
         if !s.played.is_empty() {
-            col = col.push(people(app, ReceiptStatus::Played, "Played by", &s.played));
+            col = col.push(people(
+                app,
+                ReceiptStatus::Played,
+                tr("Played by"),
+                &s.played,
+            ));
         }
-        col = col.push(people(app, ReceiptStatus::Read, "Read by", &s.read));
+        col = col.push(people(app, ReceiptStatus::Read, tr("Read by"), &s.read));
         col = col.push(people(
             app,
             ReceiptStatus::Delivered,
-            "Delivered to",
+            tr("Delivered to"),
             &s.delivered,
         ));
         if let Some(n) = s.waiting.filter(|n| *n > 0) {
             col = col.push(section(
                 app,
-                text(format!("{n} remaining"))
+                text(trf(tr("{count} remaining"), &[("count", &n)]))
                     .size(13.5)
                     .color(p.text_secondary)
                     .into(),
@@ -123,13 +132,18 @@ fn body<'a>(app: &'a App, s: &Summary, group: bool) -> El<'a> {
         }
     } else {
         if !s.played.is_empty() {
-            col = col.push(step(app, ReceiptStatus::Played, "Played", s.played.first()));
+            col = col.push(step(
+                app,
+                ReceiptStatus::Played,
+                tr("Played"),
+                s.played.first(),
+            ));
         }
-        col = col.push(step(app, ReceiptStatus::Read, "Read", s.read.first()));
+        col = col.push(step(app, ReceiptStatus::Read, tr("Read"), s.read.first()));
         col = col.push(step(
             app,
             ReceiptStatus::Delivered,
-            "Delivered",
+            tr("Delivered"),
             s.delivered.first(),
         ));
     }
@@ -148,7 +162,7 @@ pub fn view<'a>(app: &'a App, msg: &'a ChatMessage) -> El<'a> {
                 .padding(8)
                 .style(theme::icon_button(t, false))
                 .on_press(Message::Ui(Ui::CloseMessageInfo)),
-            text("Message info").size(16).color(p.text_primary)
+            text(tr("Message info")).size(16).color(p.text_primary)
         ]
         .spacing(16)
         .align_y(Alignment::Center),
@@ -187,7 +201,10 @@ pub fn view<'a>(app: &'a App, msg: &'a ChatMessage) -> El<'a> {
         Some(s) => body(app, &s, group),
         None => section(
             app,
-            text("Loading…").size(13.5).color(p.text_secondary).into(),
+            text(tr("Loading…"))
+                .size(13.5)
+                .color(p.text_secondary)
+                .into(),
         ),
     };
     let sent = section(
@@ -195,7 +212,7 @@ pub fn view<'a>(app: &'a App, msg: &'a ChatMessage) -> El<'a> {
         column![
             row![
                 ticks(t, ReceiptStatus::Sent, 18.0),
-                text("Sent").size(15).color(p.text_primary)
+                text(tr("Sent")).size(15).color(p.text_primary)
             ]
             .spacing(10)
             .align_y(Alignment::Center),

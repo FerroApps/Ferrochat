@@ -2,6 +2,7 @@
 //! community, starred messages), the Communities tab and the log out
 //! confirmation.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, text, text_input,
@@ -48,15 +49,17 @@ pub fn conversation_override(app: &App) -> Option<El<'_>> {
             placeholder(
                 app,
                 Icon::CircleDashed,
-                "Share status updates",
-                "Click on a contact to view their status updates. They disappear after 24 hours.",
+                tr("Share status updates"),
+                tr(
+                    "Click on a contact to view their status updates. They disappear after 24 hours.",
+                ),
             )
         }),
         Section::Communities if app.open.is_none() => Some(placeholder(
             app,
             Icon::UsersRound,
-            "Communities",
-            "Pick a group from a community to open its chat.",
+            tr("Communities"),
+            tr("Pick a group from a community to open its chat."),
         )),
         _ => None,
     }
@@ -267,9 +270,9 @@ fn contact_rows<'a>(
     if contacts.len() > MAX_CONTACT_ROWS {
         out.push(
             container(
-                text(format!(
-                    "{} more contacts. Search to find them.",
-                    contacts.len() - MAX_CONTACT_ROWS
+                text(trf(
+                    tr("{count} more contacts. Search to find them."),
+                    &[("count", &(contacts.len() - MAX_CONTACT_ROWS))],
                 ))
                 .size(13)
                 .color(p.text_secondary),
@@ -301,7 +304,7 @@ fn new_chat(app: &App) -> El<'_> {
         items.push(list_row(
             app,
             round_icon(app, Icon::UserPlus, p.accent),
-            "New group".into(),
+            tr("New group").into(),
             None,
             None,
             Some(nav(NavMsg::OpenNewGroup)),
@@ -309,7 +312,7 @@ fn new_chat(app: &App) -> El<'_> {
         items.push(list_row(
             app,
             round_icon(app, Icon::UsersRound, p.accent),
-            "New community".into(),
+            tr("New community").into(),
             None,
             None,
             Some(nav(NavMsg::OpenNewCommunity)),
@@ -317,19 +320,19 @@ fn new_chat(app: &App) -> El<'_> {
     }
     if let Some(digits) = parse_phone(&app.nav.search) {
         let sub = match &app.nav.phone {
-            PhoneState::Checking(d) if *d == digits => Some("Checking…".to_string()),
+            PhoneState::Checking(d) if *d == digits => Some(tr("Checking…").to_string()),
             PhoneState::NotOnWhatsApp(d) if *d == digits => {
-                Some("This number is not on WhatsApp.".to_string())
+                Some(tr("This number is not on WhatsApp.").to_string())
             }
             PhoneState::Failed(d) if *d == digits => {
-                Some("Could not check the number. Try again.".to_string())
+                Some(tr("Could not check the number. Try again.").to_string())
             }
-            _ => Some("Check and start a chat".to_string()),
+            _ => Some(tr("Check and start a chat").to_string()),
         };
         items.push(list_row(
             app,
             round_icon(app, Icon::Phone, p.accent),
-            format!("Message +{digits}"),
+            trf(tr("Message +{digits}"), &[("digits", &digits)]),
             sub,
             None,
             Some(nav(NavMsg::CheckPhone)),
@@ -338,20 +341,26 @@ fn new_chat(app: &App) -> El<'_> {
     if contacts.is_empty() {
         items.push(
             container(
-                text("No contacts yet. Your phone's address book syncs after linking.")
-                    .size(14)
-                    .color(p.text_secondary),
+                text(tr(
+                    "No contacts yet. Your phone's address book syncs after linking.",
+                ))
+                .size(14)
+                .color(p.text_secondary),
             )
             .padding(24)
             .into(),
         );
     } else {
-        items.push(section_label(app, "Contacts on WhatsApp".into()));
+        items.push(section_label(app, tr("Contacts on WhatsApp").into()));
         if found.is_empty() && parse_phone(&app.nav.search).is_none() {
             items.push(
-                container(text("No contacts found").size(14).color(p.text_secondary))
-                    .padding(24)
-                    .into(),
+                container(
+                    text(tr("No contacts found"))
+                        .size(14)
+                        .color(p.text_secondary),
+                )
+                .padding(24)
+                .into(),
             );
         }
         items.extend(contact_rows(app, &found, |c| {
@@ -361,8 +370,8 @@ fn new_chat(app: &App) -> El<'_> {
     frame(
         app,
         column![
-            panel_header(app, "New chat", nav(NavMsg::ClosePanel), None),
-            search_box(app, "Search name or number", &app.nav.search, |s| nav(
+            panel_header(app, tr("New chat"), nav(NavMsg::ClosePanel), None),
+            search_box(app, tr("Search name or number"), &app.nav.search, |s| nav(
                 NavMsg::ContactSearch(s)
             )),
             scroll(app, items),
@@ -415,7 +424,7 @@ fn group_pick(app: &App) -> El<'_> {
     if contacts.is_empty() {
         items.push(
             container(
-                text("No contacts to add yet.")
+                text(tr("No contacts to add yet."))
                     .size(14)
                     .color(p.text_secondary),
             )
@@ -438,8 +447,8 @@ fn group_pick(app: &App) -> El<'_> {
     frame(
         app,
         column![
-            panel_header(app, "Add group members", nav(NavMsg::OpenNewChat), None),
-            search_box(app, "Search name or number", &app.nav.search, |s| nav(
+            panel_header(app, tr("Add group members"), nav(NavMsg::OpenNewChat), None),
+            search_box(app, tr("Search name or number"), &app.nav.search, |s| nav(
                 NavMsg::ContactSearch(s)
             )),
             scroll(app, items),
@@ -470,13 +479,13 @@ fn group_name(app: &App) -> El<'_> {
         .on_press(nav(NavMsg::PickIcon));
     let mut icon_col = column![
         icon_btn,
-        text("Add group icon").size(13).color(p.text_secondary)
+        text(tr("Add group icon")).size(13).color(p.text_secondary)
     ]
     .spacing(8)
     .align_x(Alignment::Center);
     if n.group_icon.is_some() {
         icon_col = icon_col.push(
-            button(text("Remove").size(13))
+            button(text(tr("Remove")).size(13))
                 .padding([2, 6])
                 .style(theme::link_button(t))
                 .on_press(nav(NavMsg::ClearIcon)),
@@ -495,12 +504,12 @@ fn group_name(app: &App) -> El<'_> {
     frame(
         app,
         column![
-            panel_header(app, "New group", nav(NavMsg::PickBack), None),
+            panel_header(app, tr("New group"), nav(NavMsg::PickBack), None),
             container(icon_col).center_x(Length::Fill).padding([24, 0]),
             container(
                 column![
                     container(
-                        text_input("Group subject", &n.group_name)
+                        text_input(tr("Group subject"), &n.group_name)
                             .on_input(|s| nav(NavMsg::GroupName(s)))
                             .on_submit_maybe(valid.then(|| nav(NavMsg::CreateGroup)))
                             .size(16)
@@ -509,13 +518,25 @@ fn group_name(app: &App) -> El<'_> {
                     )
                     .padding([2, 12])
                     .style(theme::rounded(p.bg_input, 8.0)),
-                    text(format!(
-                        "{}/{}  ·  {} participant{}",
-                        n.group_name.chars().count(),
-                        MAX_GROUP_SUBJECT,
-                        people,
-                        if people == 1 { "" } else { "s" }
-                    ))
+                    text(if people == 1 {
+                        trf(
+                            tr("{used}/{max}  ·  {count} participant"),
+                            &[
+                                ("used", &n.group_name.chars().count()),
+                                ("max", &MAX_GROUP_SUBJECT),
+                                ("count", &people),
+                            ],
+                        )
+                    } else {
+                        trf(
+                            tr("{used}/{max}  ·  {count} participants"),
+                            &[
+                                ("used", &n.group_name.chars().count()),
+                                ("max", &MAX_GROUP_SUBJECT),
+                                ("count", &people),
+                            ],
+                        )
+                    })
                     .size(12.5)
                     .color(p.text_secondary),
                 ]
@@ -552,7 +573,7 @@ fn new_community(app: &App) -> El<'_> {
             .into()
     };
     let name_input = field(
-        text_input("Community name", &n.community_name)
+        text_input(tr("Community name"), &n.community_name)
             .on_input(|s| nav(NavMsg::CommunityName(s)))
             .size(16)
             .padding([8, 0])
@@ -560,7 +581,7 @@ fn new_community(app: &App) -> El<'_> {
             .into(),
     );
     let desc_input = field(
-        text_input("Description (optional)", &n.community_desc)
+        text_input(tr("Description (optional)"), &n.community_desc)
             .on_input(|s| nav(NavMsg::CommunityDesc(s)))
             .size(15)
             .padding([8, 0])
@@ -570,7 +591,7 @@ fn new_community(app: &App) -> El<'_> {
     frame(
         app,
         column![
-            panel_header(app, "New community", nav(NavMsg::OpenNewChat), None),
+            panel_header(app, tr("New community"), nav(NavMsg::OpenNewChat), None),
             container(
                 column![
                     container(round_icon(app, Icon::UsersRound, p.avatar_bg))
@@ -610,16 +631,18 @@ fn starred(app: &App) -> El<'_> {
                 column![
                     icon(Icon::Star, 40.0, p.text_secondary),
                     text(if app.nav.starred_loading {
-                        "Loading…"
+                        tr("Loading…")
                     } else {
-                        "No starred messages"
+                        tr("No starred messages")
                     })
                     .size(16)
                     .color(p.text_primary),
-                    text("Open a message's menu and choose Star to find it here later.")
-                        .size(13.5)
-                        .color(p.text_secondary)
-                        .align_x(Alignment::Center),
+                    text(tr(
+                        "Open a message's menu and choose Star to find it here later."
+                    ))
+                    .size(13.5)
+                    .color(p.text_secondary)
+                    .align_x(Alignment::Center),
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center),
@@ -632,19 +655,25 @@ fn starred(app: &App) -> El<'_> {
     for s in &app.nav.starred {
         let m = &s.message;
         let who = if m.from_me {
-            "You".to_string()
+            tr("You").to_string()
         } else {
             app.chats.sender_name(&m.sender, m.sender_name.as_deref())
         };
         let chat_name = app.chats.display_name(&m.chat);
         let heading = if who == chat_name || !crate::net::is_group_jid(&m.chat) {
             if m.from_me {
-                format!("You  ›  {chat_name}")
+                trf(
+                    tr("{who}  ›  {chat_name}"),
+                    &[("who", &tr("You")), ("chat_name", &chat_name)],
+                )
             } else {
                 chat_name
             }
         } else {
-            format!("{who}  ›  {chat_name}")
+            trf(
+                tr("{who}  ›  {chat_name}"),
+                &[("who", &who), ("chat_name", &chat_name)],
+            )
         };
         let body = column![
             row![
@@ -701,7 +730,7 @@ fn starred(app: &App) -> El<'_> {
     frame(
         app,
         column![
-            panel_header(app, "Starred messages", nav(NavMsg::ClosePanel), None),
+            panel_header(app, tr("Starred messages"), nav(NavMsg::ClosePanel), None),
             scroll(app, items),
         ]
         .into(),
@@ -722,7 +751,7 @@ fn communities(app: &App) -> El<'_> {
         ))
         .on_press(nav(NavMsg::RefreshCommunities));
     let header = row![
-        text("Communities")
+        text(tr("Communities"))
             .size(m.text_title)
             .font(INTER_SEMIBOLD)
             .color(p.text_primary),
@@ -745,7 +774,7 @@ fn communities(app: &App) -> El<'_> {
     match &app.nav.communities_load {
         Load::Idle | Load::Loading if app.nav.communities.is_empty() => items.push(
             container(
-                text("Loading communities…")
+                text(tr("Loading communities…"))
                     .size(14)
                     .color(p.text_secondary),
             )
@@ -757,7 +786,7 @@ fn communities(app: &App) -> El<'_> {
             container(
                 column![
                     text(e.as_str()).size(14).color(p.text_secondary),
-                    button(text("Try again").size(14))
+                    button(text(tr("Try again")).size(14))
                         .style(theme::link_button(t))
                         .on_press(nav(NavMsg::RefreshCommunities)),
                 ]
@@ -772,7 +801,9 @@ fn communities(app: &App) -> El<'_> {
             container(
                 column![
                     icon(Icon::UsersRound, 44.0, p.text_secondary),
-                    text("No communities yet").size(16).color(p.text_primary),
+                    text(tr("No communities yet"))
+                        .size(16)
+                        .color(p.text_primary),
                     text(
                         "Communities you join or create show up here, with their \
                          announcement group and sub-groups."
@@ -803,7 +834,7 @@ fn community_card<'a>(app: &'a App, c: &'a CommunityInfo) -> El<'a> {
     let collapsed = app.nav.collapsed.contains(&c.jid);
     let members = c
         .members
-        .map(|n| format!("{n} members"))
+        .map(|n| trf(tr("{count} members"), &[("count", &n)]))
         .unwrap_or_default();
     let head = button(
         container(
@@ -868,13 +899,13 @@ fn subgroup_row<'a>(app: &'a App, sg: &'a SubGroup) -> El<'a> {
         container(avatar_for(app, &sg.jid, true, 40.0)).into()
     };
     let label = if sg.announcement {
-        format!("{} · announcements", sg.name)
+        trf(tr("{name} · announcements"), &[("name", &sg.name)])
     } else {
         sg.name.clone()
     };
     let sub = match (sg.joined, sg.members) {
-        (false, _) => "You are not in this group".to_string(),
-        (true, Some(n)) => format!("{n} members"),
+        (false, _) => tr("You are not in this group").to_string(),
+        (true, Some(n)) => trf(tr("{count} members"), &[("count", &n)]),
         (true, None) => String::new(),
     };
     let body = row![
@@ -930,7 +961,7 @@ pub fn logout_dialog(app: &App) -> Option<El<'_>> {
     };
     let card = container(
         column![
-            text("Log out?").size(18).color(p.text_primary),
+            text(tr("Log out?")).size(18).color(p.text_primary),
             text(
                 "This unlinks Ferrochat from your phone and removes the chats stored on this \
                  computer. You will need to scan the QR code again to use it."
@@ -939,8 +970,8 @@ pub fn logout_dialog(app: &App) -> Option<El<'_>> {
             .color(p.text_secondary),
             row![
                 fill(),
-                btn("Cancel", nav(NavMsg::CancelLogout), false),
-                btn("Log out", nav(NavMsg::ConfirmLogout), true),
+                btn(tr("Cancel"), nav(NavMsg::CancelLogout), false),
+                btn(tr("Log out"), nav(NavMsg::ConfirmLogout), true),
             ]
             .spacing(4),
         ]

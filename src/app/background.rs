@@ -191,6 +191,20 @@ impl App {
         }
     }
 
+    /// Switches the interface language now and saves the choice.
+    pub(super) fn set_language(&mut self, pref: crate::i18n::LangPref) -> Task<Message> {
+        self.settings.language = pref;
+        crate::i18n::set_lang(crate::i18n::resolve(pref));
+        if self.cfg.mock {
+            return Task::none();
+        }
+        let (dir, settings) = (self.cfg.config_dir.clone(), self.settings.clone());
+        super::blocking(
+            move || settings.save(&dir).map_err(|e| e.to_string()),
+            |r| Message::done(Done::Stored(r)),
+        )
+    }
+
     /// Flips one preference, persists it and applies its effect.
     pub(super) fn toggle_setting(&mut self, setting: Setting) -> Task<Message> {
         let persist = |app: &Self| -> Task<Message> {
@@ -262,6 +276,7 @@ impl App {
             window_visible: self.window.open,
             muted: self.settings.muted,
             start_minimized: self.settings.start_minimized,
+            lang: crate::i18n::lang(),
         }
     }
 

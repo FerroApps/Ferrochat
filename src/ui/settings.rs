@@ -1,5 +1,6 @@
 //! Settings page: background (tray) and notification toggles.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input, toggler};
 use iced::{Alignment, Length};
 
@@ -21,7 +22,7 @@ pub fn view(app: &App) -> El<'_> {
                 .on_press(Message::Ui(Ui::CloseSettings))
                 .style(theme::icon_button(t, false))
                 .padding(8),
-            text("Settings")
+            text(tr("Settings"))
                 .size(19)
                 .font(INTER_SEMIBOLD)
                 .color(p.text_primary),
@@ -35,46 +36,48 @@ pub fn view(app: &App) -> El<'_> {
     .align_y(Alignment::Center)
     .style(theme::solid(p.bg_elevated));
 
-    let mut background = column![section(app, "Background")].spacing(2);
+    let mut background = column![section(app, tr("Background"))].spacing(2);
     background = background
         .push(toggle_row(
             app,
-            "Keep running in the system tray",
-            "Closing the window hides it; Ferrochat stays connected and keeps notifying you.",
+            tr("Keep running in the system tray"),
+            tr("Closing the window hides it; Ferrochat stays connected and keeps notifying you."),
             app.settings.close_to_tray,
             Setting::CloseToTray,
         ))
         .push(toggle_row(
             app,
-            "Start minimized to tray",
-            "Launch without a window. Click the tray icon to open it.",
+            tr("Start minimized to tray"),
+            tr("Launch without a window. Click the tray icon to open it."),
             app.settings.start_minimized,
             Setting::StartMinimized,
         ))
         .push(toggle_row(
             app,
-            "Start Ferrochat at login",
-            "Adds an autostart entry that launches Ferrochat minimized.",
+            tr("Start Ferrochat at login"),
+            tr("Adds an autostart entry that launches Ferrochat minimized."),
             app.autostart,
             Setting::Autostart,
         ));
     if app.tray_checked && !app.tray_up() {
         background = background.push(
             container(
-                text("No system tray was found on this desktop, so closing the window quits.")
-                    .size(13)
-                    .color(p.notice_text),
+                text(tr(
+                    "No system tray was found on this desktop, so closing the window quits.",
+                ))
+                .size(13)
+                .color(p.notice_text),
             )
             .padding([8, 20]),
         );
     }
 
     let notifications = column![
-        section(app, "Notifications"),
+        section(app, tr("Notifications")),
         toggle_row(
             app,
-            "Mute notifications",
-            "No desktop notifications for new messages. Unread counts still update.",
+            tr("Mute notifications"),
+            tr("No desktop notifications for new messages. Unread counts still update."),
             app.settings.muted,
             Setting::Muted,
         ),
@@ -86,6 +89,8 @@ pub fn view(app: &App) -> El<'_> {
             background,
             Space::new().height(16),
             notifications,
+            Space::new().height(16),
+            language(app),
             Space::new().height(16),
             gifs(app),
             Space::new().height(16),
@@ -110,21 +115,63 @@ pub fn view(app: &App) -> El<'_> {
         .into()
 }
 
+/// "Language": the interface language. The names are never translated.
+fn language(app: &App) -> El<'_> {
+    use crate::i18n::LangPref;
+    let t = &app.theme;
+    let p = t.palette;
+    let current = app.settings.language;
+    let option = |label: &'static str, pref: LangPref| {
+        button(text(label).size(14))
+            .padding([6, 14])
+            .style(theme::chip(t, current == pref))
+            .on_press(Message::Ui(Ui::Language(pref)))
+    };
+    column![
+        section(app, tr("Language")),
+        container(
+            row![
+                column![
+                    text(tr("Interface language"))
+                        .size(15)
+                        .color(p.text_primary),
+                    text(tr("Changes apply immediately."))
+                        .size(13)
+                        .color(p.text_secondary),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                row![
+                    option("System", LangPref::System),
+                    option("English", LangPref::En),
+                    option("Español", LangPref::Es),
+                ]
+                .spacing(8),
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center),
+        )
+        .padding([12, 20]),
+    ]
+    .spacing(2)
+    .into()
+}
+
 /// "GIFs": the user's own GIPHY key for GIF search (kept in the keyring).
 fn gifs(app: &App) -> El<'_> {
     use crate::app::picker::{KeyState, PickerUi};
     let t = &app.theme;
     let p = t.palette;
     let status = match &app.picker.key {
-        KeyState::Present(_) => "A GIPHY API key is saved in your system keyring.".to_string(),
+        KeyState::Present(_) => tr("A GIPHY API key is saved in your system keyring.").to_string(),
         KeyState::Missing => {
-            "No key saved: the GIF tab offers recent GIFs and GIF files only.".into()
+            tr("No key saved: the GIF tab offers recent GIFs and GIF files only.").into()
         }
-        KeyState::Error(e) => format!("The keyring could not be read: {e}"),
+        KeyState::Error(e) => trf(tr("The keyring could not be read: {e}"), &[("e", e)]),
         KeyState::Unknown | KeyState::Loading => String::new(),
     };
     let mut actions = row![
-        text_input("Paste your GIPHY API key", &app.picker.key_input)
+        text_input(tr("Paste your GIPHY API key"), &app.picker.key_input)
             .on_input(|k| Message::Ui(Ui::Picker(PickerUi::KeyInput(k))))
             .on_submit(Message::Ui(Ui::Picker(PickerUi::SaveKey)))
             .secure(true)
@@ -132,7 +179,7 @@ fn gifs(app: &App) -> El<'_> {
             .padding([8, 12])
             .style(theme::input(t))
             .width(Length::Fill),
-        button(text("Save").size(14).font(INTER_MEDIUM))
+        button(text(tr("Save")).size(14).font(INTER_MEDIUM))
             .padding([8, 16])
             .style(theme::primary_button(t))
             .on_press(Message::Ui(Ui::Picker(PickerUi::SaveKey))),
@@ -141,23 +188,25 @@ fn gifs(app: &App) -> El<'_> {
     .align_y(Alignment::Center);
     if app.picker.has_key() {
         actions = actions.push(
-            button(text("Remove").size(14))
+            button(text(tr("Remove")).size(14))
                 .padding([8, 12])
                 .style(theme::link_button(t))
                 .on_press(Message::Ui(Ui::Picker(PickerUi::RemoveKey))),
         );
     }
     column![
-        section(app, "GIFs"),
+        section(app, tr("GIFs")),
         container(
             column![
-                text("GIF search (GIPHY)").size(15).color(p.text_primary),
-                text(
+                text(tr("GIF search (GIPHY)"))
+                    .size(15)
+                    .color(p.text_primary),
+                text(tr(
                     "WhatsApp's own GIF search uses a key only WhatsApp may use, so Ferrochat \
                      searches GIPHY with a free key of your own: create an app at \
                      developers.giphy.com and paste its API key here. Searches go from this \
                      computer straight to GIPHY."
-                )
+                ))
                 .size(13)
                 .color(p.text_secondary),
                 actions,

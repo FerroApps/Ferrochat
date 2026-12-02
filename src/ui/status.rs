@@ -1,6 +1,7 @@
 //! The Status tab: the list of contacts' updates, the full-window viewer
 //! and the text status composer.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Space, button, column, container, image, mouse_area, opaque, progress_bar, row, scrollable,
@@ -67,7 +68,7 @@ pub fn status_time(ts: i64, now: i64) -> String {
     if local_day(ts) == local_day(now) {
         clock(ts)
     } else {
-        format!("Yesterday, {}", clock(ts))
+        trf(tr("Yesterday, {time}"), &[("time", &clock(ts))])
     }
 }
 
@@ -98,7 +99,10 @@ fn row_of<'a>(app: &'a App, g: &StatusGroup, now: i64) -> El<'a> {
     let name = name_of(app, &g.author, hint);
     let count = g.items.len();
     let sub = if count > 1 {
-        format!("{count} updates · {}", status_time(g.newest(), now))
+        trf(
+            tr("{count} updates · {time}"),
+            &[("count", &count), ("time", &status_time(g.newest(), now))],
+        )
     } else {
         status_time(g.newest(), now)
     };
@@ -144,7 +148,7 @@ pub fn list(app: &App) -> El<'_> {
     let now = chrono::Utc::now().timestamp();
     let split = app.status_split();
     let mut header = row![
-        text("Status")
+        text(tr("Status"))
             .size(m.text_title)
             .font(INTER_SEMIBOLD)
             .color(p.text_primary),
@@ -172,19 +176,27 @@ pub fn list(app: &App) -> El<'_> {
     let mine_row: El<'_> = {
         let (sub, on) = match &split.mine {
             Some(g) => (
-                format!(
-                    "{} update{} · {}",
-                    g.items.len(),
-                    if g.items.len() == 1 { "" } else { "s" },
-                    status_time(g.newest(), now)
-                ),
+                if g.items.len() == 1 {
+                    trf(
+                        tr("{count} update · {time}"),
+                        &[("count", &1), ("time", &status_time(g.newest(), now))],
+                    )
+                } else {
+                    trf(
+                        tr("{count} updates · {time}"),
+                        &[
+                            ("count", &g.items.len()),
+                            ("time", &status_time(g.newest(), now)),
+                        ],
+                    )
+                },
                 Some(nav(NavMsg::OpenStatus(g.author.clone()))),
             ),
             None if STATUS_POSTING_ENABLED => (
-                "Click to add a status update".to_string(),
+                tr("Click to add a status update").to_string(),
                 Some(nav(NavMsg::StatusCompose)),
             ),
-            None => ("No status updates".to_string(), None),
+            None => (tr("No status updates").to_string(), None),
         };
         let own = app.own_jid.clone().unwrap_or_default();
         let mut lead = stack![container(avatar_for(app, &own, false, 49.0)).padding(2)];
@@ -205,7 +217,7 @@ pub fn list(app: &App) -> El<'_> {
                 row![
                     lead,
                     column![
-                        text("My status").size(16).color(p.text_primary),
+                        text(tr("My status")).size(16).color(p.text_primary),
                         text(sub).size(13).color(p.text_secondary),
                     ]
                     .spacing(2)
@@ -228,11 +240,13 @@ pub fn list(app: &App) -> El<'_> {
             container(
                 column![
                     icon(Icon::CircleDashed, 44.0, p.text_secondary),
-                    text("No status updates").size(16).color(p.text_primary),
-                    text("Updates from your contacts in the last 24 hours show up here.")
-                        .size(13.5)
-                        .color(p.text_secondary)
-                        .align_x(Alignment::Center),
+                    text(tr("No status updates")).size(16).color(p.text_primary),
+                    text(tr(
+                        "Updates from your contacts in the last 24 hours show up here."
+                    ))
+                    .size(13.5)
+                    .color(p.text_secondary)
+                    .align_x(Alignment::Center),
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center),
@@ -243,13 +257,13 @@ pub fn list(app: &App) -> El<'_> {
         );
     }
     if !split.recent.is_empty() {
-        items.push(label(app, "RECENT"));
+        items.push(label(app, tr("RECENT")));
         for g in &split.recent {
             items.push(row_of(app, g, now));
         }
     }
     if !split.viewed.is_empty() {
-        items.push(label(app, "VIEWED"));
+        items.push(label(app, tr("VIEWED")));
         for g in &split.viewed {
             items.push(row_of(app, g, now));
         }
@@ -297,7 +311,7 @@ pub fn composer(app: &App) -> El<'_> {
             .into()
     };
     let audience = app.status_audience().len();
-    let input = text_input("Type a status", &c.text)
+    let input = text_input(tr("Type a status"), &c.text)
         .on_input(|s| nav(NavMsg::StatusComposeText(s)))
         .on_submit_maybe(can_send.then(|| nav(NavMsg::StatusPost)))
         .size(status_text_size(c.text.chars().count()))
@@ -324,10 +338,14 @@ pub fn composer(app: &App) -> El<'_> {
             .align_y(Alignment::Center),
             container(container(input).width(Length::Fixed(620.0))).center(Length::Fill),
             row![
-                text(format!(
-                    "Visible to your {audience} saved contact{}",
-                    if audience == 1 { "" } else { "s" }
-                ))
+                text(if audience == 1 {
+                    tr("Visible to your 1 saved contact").to_string()
+                } else {
+                    trf(
+                        tr("Visible to your {count} saved contacts"),
+                        &[("count", &audience)],
+                    )
+                })
                 .size(13)
                 .color(Color { a: 0.8, ..white }),
                 fill(),
@@ -386,7 +404,7 @@ pub fn viewer(app: &App) -> Option<El<'_>> {
             let full = media
                 .as_ref()
                 .and_then(|m| app.status.images.peek(&m.cache_key()));
-            picture(app, &item, full.cloned(), "Loading…")
+            picture(app, &item, full.cloned(), tr("Loading…"))
         }
         StatusBody::Video { .. } => {
             let frame = app
@@ -402,9 +420,9 @@ pub fn viewer(app: &App) -> Option<El<'_>> {
                 &item,
                 frame,
                 if failed {
-                    "This video can't be played."
+                    tr("This video can't be played.")
                 } else {
-                    "Loading video…"
+                    tr("Loading video…")
                 },
             )
         }
@@ -429,7 +447,7 @@ pub fn viewer(app: &App) -> Option<El<'_>> {
     }
     let hint = group.items.last().and_then(|i| i.author_name.as_deref());
     let who = if item.from_me {
-        "My status".to_string()
+        tr("My status").to_string()
     } else {
         name_of(app, &item.author, hint)
     };

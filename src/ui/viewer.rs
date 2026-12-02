@@ -3,6 +3,7 @@
 //! drawn on a canvas so it can be zoomed around the cursor and dragged,
 //! and previous / next arrows.
 
+use crate::i18n::tr;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry};
 use iced::widget::{Space, button, column, container, opaque, row, stack, text};
 use iced::{Alignment, Color, Length, Point, Rectangle, Renderer, Theme, Vector, mouse};
@@ -200,7 +201,7 @@ pub fn view<'a>(app: &'a App, v: &'a ImageViewer) -> El<'a> {
     let who: El<'a> = match msg {
         Some(m) => {
             let name = if m.from_me {
-                "You".to_string()
+                tr("You").to_string()
             } else {
                 app.chats.sender_name(&m.sender, m.sender_name.as_deref())
             };
@@ -300,9 +301,9 @@ pub fn view<'a>(app: &'a App, v: &'a ImageViewer) -> El<'a> {
             container(
                 container(
                     text(if v.failed {
-                        "The photo could not be downloaded."
+                        tr("The photo could not be downloaded.")
                     } else {
-                        "Loading…"
+                        tr("Loading…")
                     })
                     .size(14)
                     .color(white),

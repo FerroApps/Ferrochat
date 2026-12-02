@@ -1,5 +1,6 @@
 //! Pure state types and reducers (unit-tested without iced).
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::net::types::{
@@ -31,11 +32,11 @@ impl Filter {
     /// Chip label of a built-in filter (custom lists use their own name).
     pub fn label(&self) -> &'static str {
         match self {
-            Filter::All => "All",
-            Filter::Unread => "Unread",
-            Filter::Favourites => "Favourites",
-            Filter::Groups => "Groups",
-            Filter::List(_) => "List",
+            Filter::All => tr("All"),
+            Filter::Unread => tr("Unread"),
+            Filter::Favourites => tr("Favourites"),
+            Filter::Groups => tr("Groups"),
+            Filter::List(_) => tr("List"),
         }
     }
 
@@ -352,7 +353,7 @@ impl ChatList {
             .iter()
             .any(|o| *o == jid || other.as_deref() == Some(*o))
         {
-            return "You".into();
+            return tr("You").into();
         }
         let pn = if jid.ends_with("@lid") {
             other.filter(|o| o.ends_with("@s.whatsapp.net"))
@@ -369,7 +370,7 @@ impl ChatList {
                     | Resolved::ChatName(n) => n,
                     Resolved::Number(_) => fallback_name(&pn),
                 },
-                None => "Unknown".into(),
+                None => tr("Unknown").into(),
             },
         }
     }
@@ -1157,8 +1158,8 @@ pub fn should_notify(m: &Message, open_chat: Option<&str>, focused: bool, muted:
 /// or a date), computed against `today` (local days since epoch).
 pub fn day_label(day: i64, today: i64, weekday: &str, date: &str) -> String {
     match today - day {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
+        0 => tr("Today").into(),
+        1 => tr("Yesterday").into(),
         2..=6 => weekday.into(),
         _ => date.into(),
     }

@@ -165,7 +165,10 @@ async fn video_button_explains_instead_of_pretending() {
     )
     .await;
     assert!(h.app.calls.current.is_none());
-    assert_eq!(h.app.toast.as_deref(), Some(super::call::VIDEO_UNSUPPORTED));
+    assert_eq!(
+        h.app.toast.as_deref(),
+        Some(super::call::video_unsupported())
+    );
     assert!(
         !h.fake
             .log()

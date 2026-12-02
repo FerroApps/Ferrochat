@@ -1135,6 +1135,7 @@ impl App {
             }
             Ui::CloseSettings => self.settings_open = false,
             Ui::Toggle(setting) => return self.toggle_setting(setting),
+            Ui::Language(pref) => return self.set_language(pref),
             Ui::DismissToast => self.toast = None,
             Ui::SimulateScan => {
                 if let Some(c) = &self.client {

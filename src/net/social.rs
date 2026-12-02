@@ -4,6 +4,7 @@
 //! conversions from protobuf live next to them as pure functions so they can
 //! be unit tested with hand-built messages.
 
+use crate::i18n::tr;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -119,11 +120,11 @@ impl StatusBody {
             StatusBody::Text { text, .. } => text.lines().next().unwrap_or_default().to_string(),
             StatusBody::Image { caption, .. } => match caption.as_deref() {
                 Some(c) if !c.is_empty() => format!("📷 {c}"),
-                _ => "📷 Photo".into(),
+                _ => tr("📷 Photo").into(),
             },
             StatusBody::Video { caption, .. } => match caption.as_deref() {
                 Some(c) if !c.is_empty() => format!("🎥 {c}"),
-                _ => "🎥 Video".into(),
+                _ => tr("🎥 Video").into(),
             },
         }
     }

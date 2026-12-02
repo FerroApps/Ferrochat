@@ -8,6 +8,7 @@
 //! winit, which supports it on X11 (and XWayland), Windows and macOS; native
 //! Wayland windows get no drop events from winit 0.30.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -107,7 +108,7 @@ impl App {
                 }
                 if !self.can_take_drop() {
                     if self.open.is_none() {
-                        self.toast("Open a chat to send files.");
+                        self.toast(tr("Open a chat to send files."));
                     }
                     return Ok(Task::none());
                 }

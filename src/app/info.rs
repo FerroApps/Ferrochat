@@ -8,6 +8,7 @@
 //! (group metadata query). Everything local (counts, gallery, stars) comes
 //! from the cache; the gallery's thumbnail handles are made in `update`.
 
+use crate::i18n::tr;
 use iced::Task;
 use iced::widget::image;
 
@@ -298,9 +299,9 @@ impl App {
         if let InfoDone::BlockSet(_, blocked, Err(e)) = &d {
             tracing::warn!(error = %e, "block change failed");
             self.toast(if *blocked {
-                "Could not block this contact."
+                tr("Could not block this contact.")
             } else {
-                "Could not unblock this contact."
+                tr("Could not unblock this contact.")
             });
         }
         let Some(info) = self.info.as_mut().filter(|i| i.chat == chat) else {

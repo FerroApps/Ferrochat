@@ -1,5 +1,6 @@
 //! "Forward message to": the chat picker of a forward (`app::forward`).
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     button, checkbox, column, container, opaque, row, scrollable, text, text_input,
@@ -26,8 +27,8 @@ pub fn dialog(app: &App) -> Option<El<'_>> {
     let t = &app.theme;
     let p = t.palette;
     let title = match d.msgs.len() {
-        1 => "Forward message to".to_string(),
-        n => format!("Forward {n} messages to"),
+        1 => tr("Forward message to").to_string(),
+        n => trf(tr("Forward {count} messages to"), &[("count", &n)]),
     };
     let header = row![
         button(icon(Icon::X, 20.0, p.text_secondary))
@@ -44,7 +45,7 @@ pub fn dialog(app: &App) -> Option<El<'_>> {
     let search = container(
         row![
             icon(Icon::Search, 16.0, p.text_secondary),
-            text_input("Search name or number", &d.query)
+            text_input(tr("Search name or number"), &d.query)
                 .id(FORWARD_SEARCH_ID)
                 .on_input(|q| msg(Fwd::Query(q)))
                 .size(t.metrics.text)
@@ -61,7 +62,7 @@ pub fn dialog(app: &App) -> Option<El<'_>> {
     let mut list = column![].spacing(0);
     if found.is_empty() {
         list = list.push(
-            container(text("No chats found").size(14).color(p.text_secondary))
+            container(text(tr("No chats found")).size(14).color(p.text_secondary))
                 .center_x(Length::Fill)
                 .padding([24, 0]),
         );
@@ -70,9 +71,9 @@ pub fn dialog(app: &App) -> Option<El<'_>> {
         list = list.push(target_row(app, d, &e.meta.id, e.is_group()));
     }
     let note = if d.max_targets() == 1 {
-        "Forwarded many times: one chat at a time"
+        tr("Forwarded many times: one chat at a time")
     } else {
-        "Recent chats"
+        tr("Recent chats")
     };
     let mut body = column![
         header,
