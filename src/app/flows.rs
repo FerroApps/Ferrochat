@@ -1262,3 +1262,29 @@ async fn the_phone_reading_our_notes_to_self_turns_them_blue() {
         .unwrap();
     assert_eq!(row.status, crate::net::ReceiptStatus::Read);
 }
+
+#[tokio::test]
+async fn archived_chats_stay_off_the_tray_badge_and_notifications() {
+    let mut h = Harness::new().await;
+    for e in h.app.chats.entries.iter_mut() {
+        e.meta.unread = 0;
+        e.meta.mute_end = 0;
+    }
+    let set_unread = |h: &mut Harness, chat: &str, n: u32| {
+        if let Some(e) = h.app.chats.entries.iter_mut().find(|e| e.meta.id == chat) {
+            e.meta.unread = n;
+        }
+    };
+    set_unread(&mut h, ARCHIVED_GROUP, 3);
+    assert_eq!(h.app.tray_model().unread_chats, 0);
+    assert!(h.app.quiet_chat(ARCHIVED_GROUP));
+
+    set_unread(&mut h, MARCOS, 1);
+    assert_eq!(h.app.tray_model().unread_chats, 1);
+    assert!(!h.app.quiet_chat(MARCOS));
+
+    // Unarchived, it counts and notifies again.
+    h.ui(Ui::ToggleArchive(ARCHIVED_GROUP.into())).await;
+    assert_eq!(h.app.tray_model().unread_chats, 2);
+    assert!(!h.app.quiet_chat(ARCHIVED_GROUP));
+}

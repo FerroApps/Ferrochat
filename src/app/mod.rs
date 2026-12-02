@@ -1150,6 +1150,7 @@ impl App {
             }
             Ui::CloseSettings => self.settings_open = false,
             Ui::Toggle(setting) => return self.toggle_setting(setting),
+            Ui::Language(pref) => return self.set_language(pref),
             Ui::DismissToast => self.toast = None,
             Ui::SimulateScan => {
                 if let Some(c) = &self.client {
@@ -1683,6 +1684,15 @@ impl App {
     }
 
     /// The chat is muted now (timed mutes end on their own).
+    /// Whether new messages in `chat` raise no desktop notification: all
+    /// notifications muted, the chat muted, or the chat archived (archived
+    /// chats stay quiet, like WhatsApp's "Keep chats archived").
+    pub fn quiet_chat(&self, chat: &str) -> bool {
+        self.settings.muted
+            || self.is_muted(chat)
+            || self.chats.get(chat).is_some_and(|e| e.meta.archived)
+    }
+
     pub fn is_muted(&self, chat: &str) -> bool {
         let now = now_secs();
         self.chats.get(chat).is_some_and(|e| e.meta.is_muted(now))
@@ -2391,8 +2401,8 @@ impl App {
                 .iter()
                 .filter(|m| fresh.contains(&m.id))
                 .filter(|m| {
-                    let muted = self.settings.muted || self.is_muted(&m.chat);
-                    state::should_notify(m, open_chat.as_deref(), self.focused, muted)
+                    let quiet = self.quiet_chat(&m.chat);
+                    state::should_notify(m, open_chat.as_deref(), self.focused, quiet)
                 })
                 .collect();
             let mode = self.cfg.notification_preview;

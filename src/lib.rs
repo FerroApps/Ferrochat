@@ -9,6 +9,7 @@ pub mod call;
 pub mod config;
 pub mod error;
 pub mod ext;
+pub mod i18n;
 pub mod icon;
 pub mod instance;
 pub mod media;

@@ -5,6 +5,7 @@
 //! written to the cache and sent to the phone through app-state sync, the
 //! way the official client does. A failed send is reverted with a toast.
 
+use crate::i18n::{tr, trf};
 use iced::Task;
 use iced::widget::operation;
 
@@ -93,7 +94,10 @@ impl App {
                 self.sidebar_menu = None;
                 let now = self.chats.get(&chat).is_some_and(|e| e.meta.pinned);
                 if !now && self.chats.pinned_count() >= MAX_PINNED {
-                    self.toast(format!("You can only pin up to {MAX_PINNED} chats."));
+                    self.toast(trf(
+                        tr("You can only pin up to {max} chats."),
+                        &[("max", &MAX_PINNED)],
+                    ));
                     return Ok(Task::none());
                 }
                 self.set_flag(chat, ChatFlag::Pinned(!now), ChatFlag::Pinned(now))
@@ -184,7 +188,7 @@ impl App {
         error: String,
     ) -> Task<Message> {
         tracing::warn!(error = %error, "chat flag sync failed");
-        self.toast("Could not sync this change with your phone.");
+        self.toast(tr("Could not sync this change with your phone."));
         self.chats.apply_flag(&chat, undo);
         store_task(&self.store, move |s| s.set_chat_flag(&chat, undo))
     }
@@ -243,7 +247,7 @@ impl App {
         error: String,
     ) -> Task<Message> {
         tracing::warn!(error = %error, "list sync failed");
-        self.toast("Could not sync this change with your phone.");
+        self.toast(tr("Could not sync this change with your phone."));
         self.set_member(&list, chat, undo, false)
     }
 
@@ -256,7 +260,7 @@ impl App {
             NameCheck::Ok(n) => n,
             NameCheck::Empty => return Task::none(),
             NameCheck::Duplicate => {
-                self.toast("A list with this name already exists.");
+                self.toast(tr("A list with this name already exists."));
                 return Task::none();
             }
         };
@@ -329,7 +333,7 @@ impl App {
     /// only for http(s) and mailto targets.
     fn open_link(&mut self, href: String) -> Task<Message> {
         if !linkify::is_safe_href(&href) {
-            self.toast("This link cannot be opened.");
+            self.toast(tr("This link cannot be opened."));
             return Task::none();
         }
         blocking(

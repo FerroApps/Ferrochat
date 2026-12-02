@@ -5,6 +5,7 @@
 //! Everything is written next to the targets first (same filesystem, so the
 //! renames are atomic); any failure leaves the current install untouched.
 
+use crate::i18n::{tr, trf};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -122,7 +123,7 @@ pub fn verify(expected: &str, actual: &str) -> Result<(), String> {
         Ok(())
     } else {
         tracing::warn!("update checksum mismatch; nothing was installed");
-        Err("The download is damaged (checksum mismatch); nothing was installed.".into())
+        Err(tr("The download is damaged (checksum mismatch); nothing was installed.").into())
     }
 }
 
@@ -260,10 +261,13 @@ pub fn install_archive(
     let desktop_src = src.join("packaging").join(format!("{APP_ID}.desktop"));
     let icon_src = src.join("packaging").join(format!("{APP_ID}.svg"));
     if !src.join(CRATE).is_file() {
-        return Err(format!("The update has no {CRATE} program."));
+        return Err(trf(
+            tr("The update has no {program} program."),
+            &[("program", &CRATE)],
+        ));
     }
     if !desktop_src.is_file() || !icon_src.is_file() {
-        return Err("The update has no desktop entry or icon.".into());
+        return Err(tr("The update has no desktop entry or icon.").into());
     }
 
     // Binaries: the app plus the helpers the tarball ships (like install.sh,
@@ -474,7 +478,7 @@ fn single_top_dir(x: &Path) -> Result<PathBuf, String> {
         .map(|e| e.path());
     match (dirs.next(), dirs.next()) {
         (Some(d), None) => Ok(d),
-        _ => Err("The update archive has an unexpected layout.".into()),
+        _ => Err(tr("The update archive has an unexpected layout.").into()),
     }
 }
 

@@ -13,6 +13,7 @@
 //! followed and URLs are never logged with their query (the key is a query
 //! parameter).
 
+use crate::i18n::{tr, trf};
 use std::io::Read;
 use std::time::Duration;
 
@@ -155,11 +156,13 @@ impl SearchError {
     /// Text for the GIF tab.
     pub fn user_message(&self) -> String {
         match self {
-            SearchError::BadKey => "GIPHY did not accept the API key. Check it in Settings.".into(),
-            SearchError::RateLimited => {
-                "GIPHY's limit for this key was reached. Try again later.".into()
+            SearchError::BadKey => {
+                tr("GIPHY did not accept the API key. Check it in Settings.").into()
             }
-            SearchError::Failed(e) => format!("GIF search failed: {e}"),
+            SearchError::RateLimited => {
+                tr("GIPHY's limit for this key was reached. Try again later.").into()
+            }
+            SearchError::Failed(e) => trf(tr("GIF search failed: {error}"), &[("error", e)]),
         }
     }
 }

@@ -9,6 +9,7 @@
 //! every target chat and is sent in order, one message after the other.
 //! Media is relayed from the same CDN blob (`WaClient::forward`).
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -300,7 +301,7 @@ impl App {
                 Task::done(Message::done(Done::Sent {
                     chat,
                     id,
-                    result: Err("not connected".into()),
+                    result: Err(tr("not connected").into()),
                 }))
             });
             return Task::batch(std::iter::once(shown).chain(failed));

@@ -1,5 +1,6 @@
 //! Crate-wide error type and redaction helpers.
 
+use crate::i18n::tr;
 use std::fmt;
 
 /// Every fallible API in `net`, `store` and `auth` returns this error.
@@ -42,26 +43,28 @@ impl Error {
     /// numbers or message bodies.
     pub fn user_message(&self) -> String {
         match self {
-            Error::Net(_) => "Could not reach WhatsApp. Check your connection.".into(),
-            Error::Protocol(_) => "WhatsApp sent something Ferrochat did not understand.".into(),
-            Error::Auth(_) => "Your session is no longer valid. Link this device again.".into(),
-            Error::Store(_) => "The local message cache could not be read.".into(),
-            Error::Keyring(_) => {
+            Error::Net(_) => tr("Could not reach WhatsApp. Check your connection.").into(),
+            Error::Protocol(_) => {
+                tr("WhatsApp sent something Ferrochat did not understand.").into()
+            }
+            Error::Auth(_) => tr("Your session is no longer valid. Link this device again.").into(),
+            Error::Store(_) => tr("The local message cache could not be read.").into(),
+            Error::Keyring(_) => tr(
                 "The system keyring is not available. Ferrochat keeps its session key \
                  only in a Secret Service and never on disk in plain text. On KDE Plasma: \
                  open System Settings → KDE Wallet, enable the wallet subsystem and make \
                  sure kwalletd6 (or kwalletd5) is running; the KDE Secret Service bridge \
                  (ksecretd / kwallet ≥ 6.x) must be active. On GNOME: install and unlock \
-                 gnome-keyring. Then press Try again."
-                    .into()
-            }
-            Error::Io(_) => "A local file could not be read or written.".into(),
-            Error::Media(_) => "This media file could not be played or shown.".into(),
-            Error::MediaExpired => "This media expired on WhatsApp's servers.".into(),
+                 gnome-keyring. Then press Try again.",
+            )
+            .into(),
+            Error::Io(_) => tr("A local file could not be read or written.").into(),
+            Error::Media(_) => tr("This media file could not be played or shown.").into(),
+            Error::MediaExpired => tr("This media expired on WhatsApp's servers.").into(),
             Error::MediaGone(_) => {
-                "This media is no longer available. Ask the sender to send it again.".into()
+                tr("This media is no longer available. Ask the sender to send it again.").into()
             }
-            Error::Cancelled => "Cancelled.".into(),
+            Error::Cancelled => tr("Cancelled.").into(),
         }
     }
 }

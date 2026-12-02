@@ -2,6 +2,7 @@
 //! carries out its effects (decline/answer/hang up through the client,
 //! ringtone, notification, audio devices, call bubbles).
 
+use crate::i18n::{tr, trf};
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -300,14 +301,14 @@ impl App {
             return Ok(video);
         }
         let helper = crate::media::video::helper_path().ok_or_else(|| {
-            format!(
-                "The {} helper was not found next to Ferrochat.",
-                crate::media::video::HELPER_NAME
+            trf(
+                tr("The {helper} helper was not found next to Ferrochat."),
+                &[("helper", &crate::media::video::HELPER_NAME)],
             )
         })?;
         let (kind, device) = self.source_kind(Source::Camera);
         let (h, video) = VideoHelper::spawn(&helper, kind, &device)
-            .map_err(|e| format!("Couldn't start video: {e}"))?;
+            .map_err(|e| trf(tr("Couldn't start video: {e}"), &[("e", &e)]))?;
         self.call_media.video = Some(h);
         Ok(video)
     }
@@ -372,23 +373,35 @@ impl App {
             match n {
                 Notice::CameraFailed => {
                     self.calls.camera_failed();
-                    fx.push(Effect::Toast(format!("Couldn't open the camera: {detail}")));
+                    fx.push(Effect::Toast(trf(
+                        tr("Couldn't open the camera: {detail}"),
+                        &[("detail", &detail)],
+                    )));
                 }
                 Notice::ScreenEnded => {
                     if !detail.is_empty() {
-                        fx.push(Effect::Toast(format!("Screen sharing stopped: {detail}")));
+                        fx.push(Effect::Toast(trf(
+                            tr("Screen sharing stopped: {detail}"),
+                            &[("detail", &detail)],
+                        )));
                     }
                     fx.extend(self.calls.share_ended());
                 }
                 Notice::EncoderFailed => {
-                    fx.push(Effect::Toast(format!("Video stopped: {detail}")));
+                    fx.push(Effect::Toast(trf(
+                        tr("Video stopped: {detail}"),
+                        &[("detail", &detail)],
+                    )));
                 }
                 Notice::CameraStarted | Notice::ScreenStarted => {}
             }
         }
         if inbox.ended && live {
             self.call_media.video = None;
-            fx.extend(self.calls.video_failed("The video helper stopped.".into()));
+            fx.extend(
+                self.calls
+                    .video_failed(tr("The video helper stopped.").into()),
+            );
         }
         self.apply_call_effects(fx)
     }
@@ -456,9 +469,9 @@ impl App {
                 };
                 Task::perform(async move { c.stop_call_video(&id).await }, |r| match r {
                     Ok(()) => Message::done(Done::Nothing),
-                    Err(e) => Message::done(Done::Call(CallDone::Failed(format!(
-                        "Couldn't switch to voice: {}",
-                        e.user_message()
+                    Err(e) => Message::done(Done::Call(CallDone::Failed(trf(
+                        tr("Couldn't switch to voice: {e}"),
+                        &[("e", &e.user_message())],
                     )))),
                 })
             }
@@ -475,9 +488,9 @@ impl App {
                 };
                 Task::perform(async move { c.reject_call(&id).await }, |r| match r {
                     Ok(()) => Message::done(Done::Nothing),
-                    Err(e) => Message::done(Done::Call(CallDone::Failed(format!(
-                        "Couldn't decline the call: {}",
-                        e.user_message()
+                    Err(e) => Message::done(Done::Call(CallDone::Failed(trf(
+                        tr("Couldn't decline the call: {error}"),
+                        &[("error", &e.user_message())],
                     )))),
                 })
             }
@@ -487,9 +500,9 @@ impl App {
                 };
                 Task::perform(async move { c.end_call(&id).await }, |r| match r {
                     Ok(()) => Message::done(Done::Nothing),
-                    Err(e) => Message::done(Done::Call(CallDone::Failed(format!(
-                        "Couldn't hang up: {}",
-                        e.user_message()
+                    Err(e) => Message::done(Done::Call(CallDone::Failed(trf(
+                        tr("Couldn't hang up: {error}"),
+                        &[("error", &e.user_message())],
                     )))),
                 })
             }
@@ -518,7 +531,7 @@ impl App {
                 let Some(c) = self.client.clone() else {
                     return self.on_call_done(CallDone::Started {
                         chat,
-                        result: Err("not connected".into()),
+                        result: Err(tr("not connected").into()),
                     });
                 };
                 let start = Task::perform(
@@ -554,9 +567,9 @@ impl App {
             },
             |r| match r {
                 Ok(()) => Message::done(Done::Nothing),
-                Err(e) => Message::done(Done::Call(CallDone::VideoFailed(format!(
-                    "Couldn't switch to video: {}",
-                    e.user_message()
+                Err(e) => Message::done(Done::Call(CallDone::VideoFailed(trf(
+                    tr("Couldn't switch to video: {e}"),
+                    &[("e", &e.user_message())],
                 )))),
             },
         )
@@ -590,13 +603,14 @@ impl App {
             return Task::none();
         };
         let name = self.chats.resolve(&c.peer, None).plain();
-        let kind = if c.video { "video" } else { "voice" };
+        let kind = if c.video { tr("video") } else { tr("voice") };
         let summary = crate::notify::escape_markup(&if c.group {
             format!("{} @ {}", name, self.chats.plain_name(&c.chat))
         } else {
             name
         });
-        let body = crate::notify::escape_markup(&format!("Incoming {kind} call"));
+        let body =
+            crate::notify::escape_markup(&trf(tr("Incoming {kind} call"), &[("kind", &kind)]));
         let effect = self.window.show();
         let show = self.apply(effect);
         if self.cfg.screenshot.is_some() || self.cfg.mock {

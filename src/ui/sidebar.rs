@@ -1,5 +1,6 @@
 //! Navigation rail and chat list column.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, radio, row, scrollable, stack,
@@ -149,7 +150,7 @@ pub fn view(app: &App) -> El<'_> {
                 .padding(8)
                 .style(theme::icon_button(t, false))
                 .on_press(Message::Ui(Ui::CloseArchived)),
-            text("Archived")
+            text(tr("Archived"))
                 .size(m.text_title)
                 .font(INTER_SEMIBOLD)
                 .color(p.text_primary),
@@ -165,7 +166,7 @@ pub fn view(app: &App) -> El<'_> {
         })
     } else {
         row![
-            text("Chats")
+            text(tr("Chats"))
                 .size(m.text_title)
                 .font(INTER_SEMIBOLD)
                 .color(p.text_primary),
@@ -192,7 +193,7 @@ pub fn view(app: &App) -> El<'_> {
     let search = container(
         row![
             icon(Icon::Search, 18.0, p.text_secondary),
-            text_input("Search or start a new chat", &app.search)
+            text_input(tr("Search or start a new chat"), &app.search)
                 .on_input(|s| Message::Ui(Ui::Search(s)))
                 .size(m.text)
                 .padding([6, 0])
@@ -211,20 +212,27 @@ pub fn view(app: &App) -> El<'_> {
 
     if app.connection != Connection::Connected {
         let (label, action) = match &app.connection {
-            Connection::Reconnecting { attempt } => {
-                (format!("Reconnecting… (attempt {attempt})"), None)
-            }
-            Connection::Connecting => ("Connecting…".into(), None),
+            Connection::Reconnecting { attempt } => (
+                trf(
+                    tr("Reconnecting… (attempt {attempt})"),
+                    &[("attempt", &attempt)],
+                ),
+                None,
+            ),
+            Connection::Connecting => (tr("Connecting…").into(), None),
             Connection::Replaced => (
-                "WhatsApp is open on another computer or browser. Ferrochat is paused.".into(),
-                Some("Use here"),
+                tr("WhatsApp is open on another computer or browser. Ferrochat is paused.").into(),
+                Some(tr("Use here")),
             ),
             Connection::Offline { reason } => (
-                format!("{reason} Retrying automatically."),
-                Some("Retry now"),
+                trf(
+                    tr("{reason} Retrying automatically."),
+                    &[("reason", reason)],
+                ),
+                Some(tr("Retry now")),
             ),
             Connection::Disconnected | Connection::Connected => {
-                ("Computer not connected".into(), Some("Retry now"))
+                (tr("Computer not connected").into(), Some(tr("Retry now")))
             }
         };
         top = top.push(banner(app, Icon::WifiOff, label, action));
@@ -232,7 +240,10 @@ pub fn view(app: &App) -> El<'_> {
         top = top.push(banner(
             app,
             Icon::RefreshCw,
-            format!("Syncing older messages… {pr}%"),
+            trf(
+                tr("Syncing older messages… {percent}%"),
+                &[("percent", &pr)],
+            ),
             None,
         ));
     }
@@ -250,13 +261,13 @@ pub fn view(app: &App) -> El<'_> {
     let list: El<'_> = if entries.is_empty() && hits.is_empty() {
         container(
             text(if app.archived_view && app.search.is_empty() {
-                "No archived chats"
+                tr("No archived chats")
             } else if app.search.is_empty() && app.filter != Filter::All {
-                "No chats in this list"
+                tr("No chats in this list")
             } else if app.search.is_empty() {
-                "No chats yet"
+                tr("No chats yet")
             } else {
-                "No chats, contacts or messages found"
+                tr("No chats, contacts or messages found")
             })
             .size(m.text)
             .color(p.text_secondary),
@@ -278,9 +289,9 @@ pub fn view(app: &App) -> El<'_> {
         if total > MAX_ROWS {
             col = col.push(
                 container(
-                    text(format!(
-                        "{} more chats. Search to find older chats.",
-                        total - MAX_ROWS
+                    text(trf(
+                        tr("{count} more chats. Search to find older chats."),
+                        &[("count", &(total - MAX_ROWS))],
                     ))
                     .size(13)
                     .color(p.text_secondary),
@@ -291,8 +302,13 @@ pub fn view(app: &App) -> El<'_> {
         }
         if !hits.is_empty() {
             col = col.push(
-                container(text("Messages").size(14).font(INTER_MEDIUM).color(p.accent))
-                    .padding([14, 20]),
+                container(
+                    text(tr("Messages"))
+                        .size(14)
+                        .font(INTER_MEDIUM)
+                        .color(p.accent),
+                )
+                .padding([14, 20]),
             );
             for h in hits {
                 col = col.push(hit_row(app, h, now));
@@ -376,22 +392,22 @@ fn menu(app: &App) -> El<'_> {
     let card = container(
         column![
             item(
-                "New group",
+                tr("New group"),
                 Icon::Users,
                 Some(Message::Ui(Ui::Nav(NavMsg::OpenNewGroup)))
             ),
             item(
-                "Starred messages",
+                tr("Starred messages"),
                 Icon::Star,
                 Some(Message::Ui(Ui::Nav(NavMsg::OpenStarred)))
             ),
             item(
-                "Settings",
+                tr("Settings"),
                 Icon::Settings,
                 Some(Message::Ui(Ui::OpenSettings))
             ),
             item(
-                "Log out",
+                tr("Log out"),
                 Icon::LogOut,
                 Some(Message::Ui(Ui::Nav(NavMsg::AskLogout)))
             ),
@@ -419,7 +435,7 @@ fn hit_row<'a>(app: &'a App, h: &'a crate::store::SearchHit, now: i64) -> El<'a>
     let m = t.metrics;
     let name = app.chats.display_name(&h.chat);
     let who = if h.from_me {
-        "You: ".to_string()
+        tr("You: ").to_string()
     } else if crate::net::is_group_jid(&h.chat) {
         format!("{}: ", ellipsize(&app.chats.display_name(&h.sender), 14))
     } else {
@@ -514,7 +530,7 @@ fn chat_row<'a>(app: &'a App, e: &'a ChatEntry, now: i64) -> El<'a> {
     } else if let Some(d) = app.drafts.get(&e.meta.id).filter(|_| !selected) {
         // WhatsApp shows an unsent draft instead of the last message.
         preview_row = preview_row.push(
-            text("Draft: ")
+            text(tr("Draft: "))
                 .size(m.text_small + 0.5)
                 .color(p.accent)
                 .wrapping(Wrapping::None),
@@ -624,7 +640,7 @@ fn archived_row(app: &App) -> El<'_> {
         container(icon(Icon::Archive, 20.0, p.accent))
             .width(49)
             .center_x(49),
-        text("Archived").size(16).color(p.text_primary),
+        text(tr("Archived")).size(16).color(p.text_primary),
         fill(),
     ]
     .spacing(15)
@@ -723,9 +739,9 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
             let archived = e.meta.archived;
             col = col.push(item(
                 if archived {
-                    "Unarchive chat"
+                    tr("Unarchive chat")
                 } else {
-                    "Archive chat"
+                    tr("Archive chat")
                 }
                 .into(),
                 Icon::Archive,
@@ -735,9 +751,9 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
             let muted = app.is_muted(chat);
             col = col.push(item(
                 if muted {
-                    "Unmute notifications"
+                    tr("Unmute notifications")
                 } else {
-                    "Mute notifications"
+                    tr("Mute notifications")
                 }
                 .into(),
                 Icon::BellOff,
@@ -750,9 +766,9 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
             ));
             col = col.push(item(
                 if e.meta.pinned {
-                    "Unpin chat"
+                    tr("Unpin chat")
                 } else {
-                    "Pin chat"
+                    tr("Pin chat")
                 }
                 .into(),
                 Icon::Pin,
@@ -762,9 +778,9 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
             let unread = e.meta.unread > 0;
             col = col.push(item(
                 if unread {
-                    "Mark as read"
+                    tr("Mark as read")
                 } else {
-                    "Mark as unread"
+                    tr("Mark as unread")
                 }
                 .into(),
                 if unread {
@@ -781,9 +797,9 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
             ));
             col = col.push(item(
                 if app.chats.is_favourite(chat) {
-                    "Remove from Favourites"
+                    tr("Remove from Favourites")
                 } else {
-                    "Add to Favourites"
+                    tr("Add to Favourites")
                 }
                 .into(),
                 Icon::Star,
@@ -795,9 +811,12 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
                 let member = app.chats.in_list(&l.id, chat);
                 col = col.push(item(
                     if member {
-                        format!("Remove from {}", ellipsize(&l.name, 20))
+                        trf(
+                            tr("Remove from {name}"),
+                            &[("name", &ellipsize(&l.name, 20))],
+                        )
                     } else {
-                        format!("Add to {}", ellipsize(&l.name, 20))
+                        trf(tr("Add to {name}"), &[("name", &ellipsize(&l.name, 20))])
                     },
                     if member { Icon::X } else { Icon::Plus },
                     Ui::ToggleInList {
@@ -809,13 +828,13 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
                 rows += 1;
             }
             col = col.push(item(
-                "Clear chat".into(),
+                tr("Clear chat").into(),
                 Icon::CircleDashed,
                 Ui::ChatAct(ChatAct::AskClear(chat.clone())),
                 false,
             ));
             col = col.push(item(
-                "Delete chat".into(),
+                tr("Delete chat").into(),
                 Icon::Trash2,
                 Ui::ChatAct(ChatAct::AskDelete(chat.clone())),
                 true,
@@ -824,13 +843,13 @@ pub fn context_menu(app: &App) -> Option<El<'_>> {
         }
         MenuTarget::Chip(id) => {
             col = col.push(item(
-                "Rename list".into(),
+                tr("Rename list").into(),
                 Icon::Pencil,
                 Ui::RenameList(id.clone()),
                 false,
             ));
             col = col.push(item(
-                "Delete list".into(),
+                tr("Delete list").into(),
                 Icon::Trash2,
                 Ui::AskDeleteList(id.clone()),
                 true,
@@ -888,14 +907,14 @@ pub fn list_dialog(app: &App) -> Option<El<'_>> {
             let valid = !name.trim().is_empty();
             column![
                 text(if id.is_some() {
-                    "Rename list"
+                    tr("Rename list")
                 } else {
-                    "New list"
+                    tr("New list")
                 })
                 .size(18)
                 .color(p.text_primary),
                 container(
-                    text_input("List name", name)
+                    text_input(tr("List name"), name)
                         .id(LIST_NAME_ID)
                         .on_input(|s| Message::Ui(Ui::ListName(s)))
                         .on_submit(Message::Ui(Ui::SaveList))
@@ -909,8 +928,8 @@ pub fn list_dialog(app: &App) -> Option<El<'_>> {
                     .color(p.text_secondary),
                 row![
                     fill(),
-                    btn("Cancel", Some(Message::Ui(Ui::CloseListDialog)), false),
-                    btn("Save", valid.then(|| Message::Ui(Ui::SaveList)), false),
+                    btn(tr("Cancel"), Some(Message::Ui(Ui::CloseListDialog)), false),
+                    btn(tr("Save"), valid.then(|| Message::Ui(Ui::SaveList)), false),
                 ]
                 .spacing(4),
             ]
@@ -924,18 +943,23 @@ pub fn list_dialog(app: &App) -> Option<El<'_>> {
                 .map(|l| l.name.as_str())
                 .unwrap_or_default();
             column![
-                text(format!("Delete \"{}\"?", ellipsize(name, 28)))
-                    .size(18)
-                    .color(p.text_primary)
-                    .shaping(text::Shaping::Advanced),
-                text("The chats stay where they are; only the list is removed.")
-                    .size(14)
-                    .color(p.text_secondary),
+                text(trf(
+                    tr("Delete “{name}”?"),
+                    &[("name", &ellipsize(name, 28))]
+                ))
+                .size(18)
+                .color(p.text_primary)
+                .shaping(text::Shaping::Advanced),
+                text(tr(
+                    "The chats stay where they are; only the list is removed."
+                ))
+                .size(14)
+                .color(p.text_secondary),
                 row![
                     fill(),
-                    btn("Cancel", Some(Message::Ui(Ui::CloseListDialog)), false),
+                    btn(tr("Cancel"), Some(Message::Ui(Ui::CloseListDialog)), false),
                     btn(
-                        "Delete",
+                        tr("Delete"),
                         Some(Message::Ui(Ui::ConfirmDeleteList(id.clone()))),
                         true
                     ),
@@ -983,13 +1007,18 @@ pub fn chat_dialog(app: &App) -> Option<El<'_>> {
     let body: El<'_> = match d {
         ChatDialog::Mute { chat, choice } => {
             let mut col = column![
-                text(format!("Mute notifications from {}", name(chat)))
-                    .size(18)
-                    .color(p.text_primary)
-                    .shaping(text::Shaping::Advanced),
-                text("Other participants will not see that you muted this chat.")
-                    .size(14)
-                    .color(p.text_secondary),
+                text(trf(
+                    tr("Mute notifications from {name}"),
+                    &[("name", &name(chat))]
+                ))
+                .size(18)
+                .color(p.text_primary)
+                .shaping(text::Shaping::Advanced),
+                text(tr(
+                    "Other participants will not see that you muted this chat."
+                ))
+                .size(14)
+                .color(p.text_secondary),
             ]
             .spacing(10);
             for c in MuteFor::ALL {
@@ -1006,23 +1035,28 @@ pub fn chat_dialog(app: &App) -> Option<El<'_>> {
             col.push(
                 row![
                     fill(),
-                    btn("Cancel", ChatAct::Cancel, false),
-                    btn("Mute", ChatAct::ConfirmMute, false),
+                    btn(tr("Cancel"), ChatAct::Cancel, false),
+                    btn(tr("Mute"), ChatAct::ConfirmMute, false),
                 ]
                 .spacing(4),
             )
             .into()
         }
         ChatDialog::Clear { chat, keep_starred } => column![
-            text(format!("Clear this chat with {}?", name(chat)))
-                .size(18)
-                .color(p.text_primary)
-                .shaping(text::Shaping::Advanced),
-            text("Messages will be removed from this device and your phone.")
-                .size(14)
-                .color(p.text_secondary),
+            text(trf(
+                tr("Clear this chat with {name}?"),
+                &[("name", &name(chat))]
+            ))
+            .size(18)
+            .color(p.text_primary)
+            .shaping(text::Shaping::Advanced),
+            text(tr(
+                "Messages will be removed from this device and your phone."
+            ))
+            .size(14)
+            .color(p.text_secondary),
             checkbox(*keep_starred)
-                .label("Keep starred messages")
+                .label(tr("Keep starred messages"))
                 .on_toggle(|v| Message::Ui(Ui::ChatAct(ChatAct::KeepStarred(v))))
                 .size(18)
                 .spacing(14)
@@ -1030,25 +1064,30 @@ pub fn chat_dialog(app: &App) -> Option<El<'_>> {
                 .style(theme::checkbox(t)),
             row![
                 fill(),
-                btn("Cancel", ChatAct::Cancel, false),
-                btn("Clear chat", ChatAct::ConfirmClear, true),
+                btn(tr("Cancel"), ChatAct::Cancel, false),
+                btn(tr("Clear chat"), ChatAct::ConfirmClear, true),
             ]
             .spacing(4),
         ]
         .spacing(12)
         .into(),
         ChatDialog::Delete { chat } => column![
-            text(format!("Delete this chat with {}?", name(chat)))
-                .size(18)
-                .color(p.text_primary)
-                .shaping(text::Shaping::Advanced),
-            text("Messages will be removed from this device and your phone.")
-                .size(14)
-                .color(p.text_secondary),
+            text(trf(
+                tr("Delete this chat with {name}?"),
+                &[("name", &name(chat))]
+            ))
+            .size(18)
+            .color(p.text_primary)
+            .shaping(text::Shaping::Advanced),
+            text(tr(
+                "Messages will be removed from this device and your phone."
+            ))
+            .size(14)
+            .color(p.text_secondary),
             row![
                 fill(),
-                btn("Cancel", ChatAct::Cancel, false),
-                btn("Delete chat", ChatAct::ConfirmDelete, true),
+                btn(tr("Cancel"), ChatAct::Cancel, false),
+                btn(tr("Delete chat"), ChatAct::ConfirmDelete, true),
             ]
             .spacing(4),
         ]

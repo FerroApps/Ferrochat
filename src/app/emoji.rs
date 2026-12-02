@@ -4,6 +4,7 @@
 //! skin tone only, ordered like the official picker), limited to what the
 //! bundled Twemoji font draws (`ui::emoji_font`; a test shapes every entry).
 
+use crate::i18n::tr;
 use emojis::{Emoji, Group};
 
 /// Recently used emoji kept (the official picker shows about two rows).
@@ -69,15 +70,15 @@ impl Category {
     /// Section title.
     pub fn title(self) -> &'static str {
         match self {
-            Category::Recent => "Recent",
-            Category::Smileys => "Smileys & People",
-            Category::Animals => "Animals & Nature",
-            Category::Food => "Food & Drink",
-            Category::Activity => "Activity",
-            Category::Travel => "Travel & Places",
-            Category::Objects => "Objects",
-            Category::Symbols => "Symbols",
-            Category::Flags => "Flags",
+            Category::Recent => tr("Recent"),
+            Category::Smileys => tr("Smileys & People"),
+            Category::Animals => tr("Animals & Nature"),
+            Category::Food => tr("Food & Drink"),
+            Category::Activity => tr("Activity"),
+            Category::Travel => tr("Travel & Places"),
+            Category::Objects => tr("Objects"),
+            Category::Symbols => tr("Symbols"),
+            Category::Flags => tr("Flags"),
         }
     }
 

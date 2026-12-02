@@ -193,6 +193,20 @@ impl App {
         }
     }
 
+    /// Switches the interface language now and saves the choice.
+    pub(super) fn set_language(&mut self, pref: crate::i18n::LangPref) -> Task<Message> {
+        self.settings.language = pref;
+        crate::i18n::set_lang(crate::i18n::resolve(pref));
+        if self.cfg.mock {
+            return Task::none();
+        }
+        let (dir, settings) = (self.cfg.config_dir.clone(), self.settings.clone());
+        super::blocking(
+            move || settings.save(&dir).map_err(|e| e.to_string()),
+            |r| Message::done(Done::Stored(r)),
+        )
+    }
+
     /// Flips one preference, persists it and applies its effect.
     pub(super) fn toggle_setting(&mut self, setting: Setting) -> Task<Message> {
         let persist = |app: &Self| -> Task<Message> {
@@ -247,14 +261,11 @@ impl App {
         self.window.tray_up
     }
 
-    /// Chats with unread messages, muted chats excluded.
+    /// Chats with unread messages: the same count as the Chats icon on the
+    /// rail (archived and muted chats and status / channel pseudo-chats
+    /// excluded, like WhatsApp Desktop).
     pub(crate) fn unread_chats(&self) -> u32 {
-        let now = super::now_secs();
-        self.chats
-            .entries
-            .iter()
-            .filter(|e| e.meta.unread > 0 && !e.meta.is_muted(now))
-            .count() as u32
+        self.chats.unread_chats(super::now_secs()) as u32
     }
 
     /// What the tray should currently show.
@@ -264,6 +275,7 @@ impl App {
             window_visible: self.window.open,
             muted: self.settings.muted,
             start_minimized: self.settings.start_minimized,
+            lang: crate::i18n::lang(),
         }
     }
 

@@ -48,6 +48,9 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrochat-v<ve
 Wayland `app_id` / desktop entry id: `dev.ferro.ferrochat` (`packaging/`).
 
 ## Gotchas
+- UI strings: wrap every user-visible literal in `i18n::tr("…")` (`trf` for `{name}` placeholders,
+  whole sentences, separate plural strings) and add the Spanish pair to `src/i18n/es.rs`; the
+  `every_tr_literal_is_translated` test fails on a missing entry. Logs and protocol strings stay English.
 - Only ONE `libsqlite3-sys` may link: it is pinned to 0.37 with `bundled-sqlcipher`;
   `rusqlite` must stay on 0.39 and `whatsapp-rust` default features stay OFF.
 - SQLCipher needs OpenSSL (`libssl-dev`); libopus is built from bundled source and

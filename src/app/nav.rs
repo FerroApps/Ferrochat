@@ -6,6 +6,7 @@
 //! Panels replace the chat list column (like the official client); nothing
 //! here opens a window of its own.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -318,10 +319,10 @@ pub type PreparedIcon = (Arc<Vec<u8>>, u32, Vec<u8>);
 pub fn check_group_name(name: &str) -> Result<String, &'static str> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("Type a group name.");
+        return Err(tr("Type a group name."));
     }
     if n.chars().count() > MAX_GROUP_SUBJECT {
-        return Err("The group name is too long.");
+        return Err(tr("The group name is too long."));
     }
     Ok(n.to_string())
 }
@@ -358,7 +359,7 @@ pub fn prepare_icon(bytes: &[u8]) -> Result<(Vec<u8>, u32, Vec<u8>), String> {
     let img = crate::media::image::decode_limited(bytes).map_err(|e| e.to_string())?;
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
-        return Err("empty image".into());
+        return Err(tr("empty image").into());
     }
     let side = w.min(h);
     let square = img
@@ -491,13 +492,13 @@ impl App {
                 } else if n.picked.len() < MAX_NEW_GROUP_PICK {
                     n.picked.push(jid);
                 } else {
-                    self.toast("That is the most people you can add at once.");
+                    self.toast(tr("That is the most people you can add at once."));
                 }
                 Task::none()
             }
             NavMsg::PickNext => {
                 if self.nav.picked.is_empty() {
-                    self.toast("Add at least one participant.");
+                    self.toast(tr("Add at least one participant."));
                 } else {
                     self.nav.panel = Some(Panel::NewGroupName);
                 }
@@ -631,7 +632,7 @@ impl App {
             return Task::none();
         };
         let Some(client) = self.client.clone() else {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         };
         if matches!(self.nav.phone, PhoneState::Checking(_)) {
@@ -645,7 +646,7 @@ impl App {
                     .check_numbers(std::slice::from_ref(&d))
                     .await
                     .map_err(|e| e.to_string())
-                    .and_then(|mut v| v.pop().ok_or_else(|| "no answer".to_string()));
+                    .and_then(|mut v| v.pop().ok_or_else(|| tr("no answer").to_string()));
                 (digits, r)
             },
             |(digits, result)| {
@@ -668,7 +669,7 @@ impl App {
             return Task::none();
         }
         let Some(client) = self.client.clone() else {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         };
         self.nav.creating = true;
@@ -695,7 +696,7 @@ impl App {
         let name = match check_group_name(&self.nav.community_name) {
             Ok(s) => s,
             Err(_) => {
-                self.toast("Type a community name.");
+                self.toast(tr("Type a community name."));
                 return Task::none();
             }
         };
@@ -703,7 +704,7 @@ impl App {
             return Task::none();
         }
         let Some(client) = self.client.clone() else {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         };
         self.nav.creating = true;
@@ -848,7 +849,7 @@ impl App {
                     Err(e) => {
                         tracing::warn!(error = %e, "communities failed");
                         self.nav.communities_load = Load::Failed(
-                            "Could not load your communities. Check your connection.".into(),
+                            tr("Could not load your communities. Check your connection.").into(),
                         );
                     }
                 }
@@ -892,7 +893,7 @@ impl App {
             NavDone::GroupIcon(None) => Task::none(),
             NavDone::GroupIcon(Some(Err(e))) => {
                 tracing::warn!(error = %e, "group icon rejected");
-                self.toast("That picture could not be used as a group icon.");
+                self.toast(tr("That picture could not be used as a group icon."));
                 Task::none()
             }
             NavDone::GroupIcon(Some(Ok((jpeg, side, rgba)))) => {
@@ -923,7 +924,7 @@ impl App {
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "group creation failed");
-                        self.toast("Could not create the group. Try again.");
+                        self.toast(tr("Could not create the group. Try again."));
                         Task::none()
                     }
                 }
@@ -934,13 +935,13 @@ impl App {
                     Ok(_) => {
                         self.nav.panel = None;
                         self.reset_panels();
-                        self.toast("Community created.");
+                        self.toast(tr("Community created."));
                         self.nav.section = Section::Communities;
                         self.fetch_communities(true)
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "community creation failed");
-                        self.toast("Could not create the community. Try again.");
+                        self.toast(tr("Could not create the community. Try again."));
                         Task::none()
                     }
                 }
@@ -959,9 +960,9 @@ impl App {
             NavDone::StarFailed { key, attempted } => {
                 // Put the previous state back everywhere.
                 self.toast(if attempted {
-                    "Could not star the message."
+                    tr("Could not star the message.")
                 } else {
-                    "Could not unstar the message."
+                    tr("Could not unstar the message.")
                 });
                 let pair = (key.chat.clone(), key.id.clone());
                 if attempted {
@@ -1044,7 +1045,7 @@ fn pick_icon() -> Task<Message> {
     Task::perform(
         async {
             let file = rfd::AsyncFileDialog::new()
-                .set_title("Group icon")
+                .set_title(tr("Group icon"))
                 .add_filter("Pictures", &["jpg", "jpeg", "png", "webp"])
                 .pick_file()
                 .await?;
@@ -1053,7 +1054,7 @@ fn pick_icon() -> Task<Message> {
                 // Size first: never read a huge file into memory.
                 let len = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
                 if len > MAX_ICON_BYTES {
-                    return Err("Pictures over 20 MB cannot be used.".to_string());
+                    return Err(tr("Pictures over 20 MB cannot be used.").to_string());
                 }
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                 prepare_icon(&bytes).map(|(j, s, r)| (Arc::new(j), s, r))

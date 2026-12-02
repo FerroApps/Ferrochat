@@ -45,6 +45,8 @@ mod yuv;
 
 #[cfg(unix)]
 fn main() {
+    // The app passes its language as FERRO_LANG; messages go back to it.
+    ferrochat::i18n::set_lang(ferrochat::i18n::system_lang());
     player::run();
 }
 
@@ -62,6 +64,7 @@ mod player {
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::{Duration, Instant};
 
+    use ferrochat::i18n::tr;
     use ferrochat::media::gifv::{ENCODE_FLAG, FRAMES_FLAG, FrameSpec, Sampler};
     use ferrochat::media::video_proto::{self as proto, Cmd, Msg, PlayState};
     use openh264::decoder::{DecodedYUV, Decoder, DecoderConfig, Flush};
@@ -144,7 +147,7 @@ mod player {
         let failure = match result {
             Ok(Ok(())) => return,
             Ok(Err(f)) => f,
-            Err(_) => fail("the decoder stopped on malformed data"),
+            Err(_) => fail(tr("the decoder stopped on malformed data")),
         };
         send(&mut out, &failure);
         std::process::exit(1);
@@ -164,16 +167,16 @@ mod player {
     /// with the pictures the [`Sampler`] keeps written as timed pictures.
     fn run_frames(path: &Path, spec: FrameSpec, out: &mut Out) -> Result<(), Msg> {
         if !path.is_file() {
-            return Err(fail("the video file is missing"));
+            return Err(fail(tr("the video file is missing")));
         }
         let (duration_ms, _) = demux::duration_ms(path).map_err(track_failure)?;
         let Some(mut v) = open_video(path, spec.max_w as usize, spec.max_h as usize)? else {
-            return Err(fail("the file has no picture track"));
+            return Err(fail(tr("the file has no picture track")));
         };
         let (w, h) = (v.out_w as u32, v.out_h as u32);
         let frame_bytes = u64::from(w) * u64::from(h) * 4;
         let Some(mut sampler) = Sampler::new(spec, duration_ms, frame_bytes) else {
-            return Err(fail("the frames do not fit the memory budget"));
+            return Err(fail(tr("the frames do not fit the memory budget")));
         };
         send(
             out,
@@ -212,7 +215,7 @@ mod player {
         let (dw, dh) = track.rotation.display(track.width, track.height);
         let (out_w, out_h) = yuv::fit(dw, dh, max_w, max_h);
         if out_w == 0 || out_h == 0 {
-            return Err(fail("the video has no picture size"));
+            return Err(fail(tr("the video has no picture size")));
         }
         let mut decoder = new_decoder()?;
         let _ = decoder.decode(&track.header);
@@ -436,7 +439,7 @@ mod player {
     impl Player {
         fn open(path: &Path) -> Result<Self, Msg> {
             if !path.is_file() {
-                return Err(fail("the video file is missing"));
+                return Err(fail(tr("the video file is missing")));
             }
             let (duration_ms, _) = demux::duration_ms(path).map_err(track_failure)?;
             let video = open_video(path, MAX_W, MAX_H)?;
@@ -449,7 +452,7 @@ mod player {
                 }
             };
             if video.is_none() && audio.is_none() {
-                return Err(fail("the file has no playable video or audio"));
+                return Err(fail(tr("the file has no playable video or audio")));
             }
             Ok(Self {
                 video,
@@ -482,7 +485,9 @@ mod player {
                 Some(v) => {
                     v.fill()?;
                     if v.ready.is_none() {
-                        return Err(fail("no picture could be decoded from the H.264 stream"));
+                        return Err(fail(tr(
+                            "no picture could be decoded from the H.264 stream",
+                        )));
                     }
                     (v.out_w as u32, v.out_h as u32)
                 }

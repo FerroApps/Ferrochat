@@ -52,6 +52,14 @@ fn main() -> iced::Result {
         }
     };
     init_logging(&cfg);
+    // The interface language, before the first view (`App::boot` reads the
+    // same settings file). Mock runs follow the environment only.
+    let lang_pref = if cfg.mock {
+        ferrochat::i18n::LangPref::System
+    } else {
+        ferrochat::settings::Settings::load(&cfg.config_dir).language
+    };
+    ferrochat::i18n::set_lang(ferrochat::i18n::resolve(lang_pref));
 
     // One instance per data directory: two clients on one Signal store would
     // corrupt it and make WhatsApp replace each other's stream. A second

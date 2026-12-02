@@ -7,6 +7,7 @@
 //! presentation order) and muxed with the `mp4` crate's writer. Frame
 //! delays become sample durations, so uneven GIF timing is kept exactly.
 
+use ferrochat::i18n::tr;
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
@@ -38,17 +39,17 @@ struct Rgb {
 /// Converts `input` into `output`. Errors are user-facing (no paths).
 pub fn gif_to_mp4(input: &Path, output: &Path) -> Result<(u32, u32, u64), String> {
     let len = std::fs::metadata(input)
-        .map_err(|_| "the GIF file cannot be read".to_string())?
+        .map_err(|_| tr("the GIF file cannot be read").to_string())?
         .len();
     if len > MAX_GIF_FILE {
-        return Err("the GIF is larger than 40 MB".into());
+        return Err(tr("the GIF is larger than 40 MB").into());
     }
-    let f = File::open(input).map_err(|_| "the GIF file cannot be read".to_string())?;
+    let f = File::open(input).map_err(|_| tr("the GIF file cannot be read").to_string())?;
     let decoder = image::codecs::gif::GifDecoder::new(BufReader::new(f))
         .map_err(|e| format!("not a GIF file ({e})"))?;
     let (sw, sh) = image::ImageDecoder::dimensions(&decoder);
     if sw == 0 || sh == 0 || sw > MAX_SOURCE_EDGE || sh > MAX_SOURCE_EDGE {
-        return Err("the GIF is too large".into());
+        return Err(tr("the GIF is too large").into());
     }
     let (w, h) = encode_size(sw, sh, ENCODE_MAX_EDGE);
     let mut frames = Vec::new();
@@ -73,7 +74,7 @@ pub fn gif_to_mp4(input: &Path, output: &Path) -> Result<(u32, u32, u64), String
         });
     }
     if frames.is_empty() {
-        return Err("the GIF has no frames".into());
+        return Err(tr("the GIF has no frames").into());
     }
     let duration: u64 = frames.iter().map(|f| u64::from(f.delay_ms)).sum();
     encode(&frames, w, h, output)?;
@@ -137,13 +138,14 @@ fn encode(frames: &[Rgb], w: u32, h: u32, output: &Path) -> Result<(), String> {
         samples.push((sample, idr, f.delay_ms));
     }
     let (Some(sps), Some(pps)) = (sps, pps) else {
-        return Err("the H.264 encoder produced no stream header".into());
+        return Err(tr("the H.264 encoder produced no stream header").into());
     };
     if samples.first().is_none_or(|s| !s.1) {
-        return Err("the H.264 stream does not start with a keyframe".into());
+        return Err(tr("the H.264 stream does not start with a keyframe").into());
     }
 
-    let file = File::create(output).map_err(|_| "cannot write the converted GIF".to_string())?;
+    let file =
+        File::create(output).map_err(|_| tr("cannot write the converted GIF").to_string())?;
     let config = mp4::Mp4Config {
         major_brand: "isom".parse().map_err(|_| "mp4 brand".to_string())?,
         minor_version: 512,

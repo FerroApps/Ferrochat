@@ -1,6 +1,7 @@
 //! The contact / group info drawer (`app::info`) on the right of the
 //! conversation, like WhatsApp Desktop's.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, button, column, container, image, row, scrollable, text, toggler};
 use iced::{Alignment, Color, ContentFit, Length};
@@ -181,17 +182,17 @@ fn gallery<'a>(app: &'a App, tab: Tab, items: &'a [Item]) -> El<'a> {
             .into()
         };
     let tabs = row![
-        tab_btn("Media", Tab::Media),
-        tab_btn("Docs", Tab::Docs),
-        tab_btn("Links", Tab::Links)
+        tab_btn(tr("Media"), Tab::Media),
+        tab_btn(tr("Docs"), Tab::Docs),
+        tab_btn(tr("Links"), Tab::Links)
     ];
     let body: El<'a> = if items.is_empty() {
         container(label(
             app,
             match tab {
-                Tab::Media => "No media",
-                Tab::Docs => "No documents",
-                Tab::Links => "No links",
+                Tab::Media => tr("No media"),
+                Tab::Docs => tr("No documents"),
+                Tab::Links => tr("No links"),
             },
         ))
         .padding(32)
@@ -234,11 +235,11 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
             .on_press(Message::Ui(Ui::CloseInfo))
     };
     let title = if in_gallery {
-        "Media, links and docs"
+        tr("Media, links and docs")
     } else if group {
-        "Group info"
+        tr("Group info")
     } else {
-        "Contact info"
+        tr("Contact info")
     };
     let header = container(
         row![close, text(title).size(16).color(p.text_primary)]
@@ -261,9 +262,12 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
     // Picture, name, number / member count.
     let subtitle = if group {
         match &info.group {
-            Load::Ready(g) => format!("Group · {} members", g.participants.len()),
-            Load::Loading => "Group".into(),
-            Load::Unavailable => "Group".into(),
+            Load::Ready(g) => trf(
+                tr("Group · {count} members"),
+                &[("count", &g.participants.len())],
+            ),
+            Load::Loading => tr("Group").into(),
+            Load::Unavailable => tr("Group").into(),
         }
     } else {
         phone_of(app, &info.chat).unwrap_or_default()
@@ -288,27 +292,32 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
         let desc: El<'a> = match &info.group {
             Load::Ready(g) => match &g.description {
                 Some(d) => emoji_text(d.clone(), 14.5, p.text_primary, INTER, true),
-                None => label(app, "No group description"),
+                None => label(app, tr("No group description")),
             },
-            Load::Loading => label(app, "Loading…"),
-            Load::Unavailable => label(app, "Group info is not available."),
+            Load::Loading => label(app, tr("Loading…")),
+            Load::Unavailable => label(app, tr("Group info is not available.")),
         };
         body = body.push(section(
             app,
-            column![label(app, "Description"), desc].spacing(8).into(),
+            column![label(app, tr("Description")), desc]
+                .spacing(8)
+                .into(),
         ));
     } else {
-        let mut about = column![label(app, "About")].spacing(8);
+        let mut about = column![label(app, tr("About"))].spacing(8);
         about = about.push(match &info.contact {
             Load::Ready(c) => match &c.about {
                 Some(a) => emoji_text(a.clone(), 14.5, p.text_primary, INTER, true),
-                None => label(app, "Not available"),
+                None => label(app, tr("Not available")),
             },
-            Load::Loading => label(app, "Loading…"),
-            Load::Unavailable => label(app, "Not available"),
+            Load::Loading => label(app, tr("Loading…")),
+            Load::Unavailable => label(app, tr("Not available")),
         });
         if let Some(b) = info.contact.ready().and_then(|c| c.business_name.clone()) {
-            about = about.push(label(app, format!("Business account · {b}")));
+            about = about.push(label(
+                app,
+                trf(tr("Business account · {details}"), &[("details", &b)]),
+            ));
         }
         body = body.push(section(app, about.into()));
     }
@@ -319,7 +328,7 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
     let mut media_col = column![
         button(
             row![
-                label(app, "Media, links and docs"),
+                label(app, tr("Media, links and docs")),
                 fill(),
                 label(app, total.to_string()),
                 icon(Icon::ChevronRight, 18.0, p.text_secondary),
@@ -343,7 +352,7 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
     let mut starred = column![
         row![
             icon(Icon::Star, 18.0, p.text_secondary),
-            text("Starred messages").size(15).color(p.text_primary),
+            text(tr("Starred messages")).size(15).color(p.text_primary),
             fill(),
             label(app, info.starred.len().to_string()),
         ]
@@ -373,7 +382,9 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
         app,
         row![
             icon(Icon::BellOff, 18.0, p.text_secondary),
-            text("Mute notifications").size(15).color(p.text_primary),
+            text(tr("Mute notifications"))
+                .size(15)
+                .color(p.text_primary),
             fill(),
             toggler(muted)
                 .on_toggle(move |_| Message::Ui(Ui::ToggleMute(chat.clone())))
@@ -390,13 +401,16 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
         let mut members = column![].spacing(2);
         match &info.group {
             Load::Ready(g) => {
-                members = members.push(label(app, format!("{} members", g.participants.len())));
+                members = members.push(label(
+                    app,
+                    trf(tr("{count} members"), &[("count", &g.participants.len())]),
+                ));
                 let own = app.own_ids();
                 for part in &g.participants {
                     let me = own.contains(&part.jid.as_str())
                         || part.alias.as_deref().is_some_and(|a| own.contains(&a));
                     let who = if me {
-                        "You".to_string()
+                        tr("You").to_string()
                     } else {
                         app.chats.display_name(&part.jid)
                     };
@@ -419,7 +433,7 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
                     .align_y(Alignment::Center);
                     if part.admin {
                         line = line.push(
-                            container(text("Group admin").size(11.5).color(p.accent))
+                            container(text(tr("Group admin")).size(11.5).color(p.accent))
                                 .padding([2, 8])
                                 .style(theme::rounded(p.accent.scale_alpha(0.15), 6.0)),
                         );
@@ -437,9 +451,9 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
                     members = members.push(open);
                 }
             }
-            Load::Loading => members = members.push(label(app, "Loading members…")),
+            Load::Loading => members = members.push(label(app, tr("Loading members…"))),
             Load::Unavailable => {
-                members = members.push(label(app, "Members are not available."));
+                members = members.push(label(app, tr("Members are not available.")));
             }
         }
         body = body.push(section(app, members.into()));
@@ -448,7 +462,10 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
         let mut common = column![].spacing(2);
         match &info.common {
             Load::Ready(gs) if !gs.is_empty() => {
-                common = common.push(label(app, format!("{} groups in common", gs.len())));
+                common = common.push(label(
+                    app,
+                    trf(tr("{count} groups in common"), &[("count", &gs.len())]),
+                ));
                 for (jid, subject) in gs {
                     common = common.push(
                         button(
@@ -472,10 +489,10 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
                     );
                 }
             }
-            Load::Ready(_) => common = common.push(label(app, "No groups in common")),
-            Load::Loading => common = common.push(label(app, "Loading groups in common…")),
+            Load::Ready(_) => common = common.push(label(app, tr("No groups in common"))),
+            Load::Loading => common = common.push(label(app, tr("Loading groups in common…"))),
             Load::Unavailable => {
-                common = common.push(label(app, "Groups in common are not available."));
+                common = common.push(label(app, tr("Groups in common are not available.")));
             }
         }
         body = body.push(section(app, common.into()));
@@ -487,21 +504,24 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
             let blocking = blocked != Some(true);
             column![
                 text(if blocking {
-                    format!("Block {short}? Blocked contacts cannot call you or send you messages.")
+                    trf(
+                        tr("Block {name}? Blocked contacts cannot call you or send you messages."),
+                        &[("name", &short)],
+                    )
                 } else {
-                    format!("Unblock {short}?")
+                    trf(tr("Unblock {name}?"), &[("name", &short)])
                 })
                 .size(14)
                 .color(p.text_primary)
                 .wrapping(Wrapping::Word),
                 row![
                     fill(),
-                    button(text("Cancel").size(14).color(p.accent))
+                    button(text(tr("Cancel")).size(14).color(p.accent))
                         .padding([8, 16])
                         .style(theme::link_button(t))
                         .on_press(Message::Ui(Ui::CancelBlock)),
                     button(
-                        text(if blocking { "Block" } else { "Unblock" })
+                        text(if blocking { tr("Block") } else { tr("Unblock") })
                             .size(14)
                             .color(p.accent_text)
                     )
@@ -515,9 +535,9 @@ pub fn view<'a>(app: &'a App, info: &'a InfoPanel) -> El<'a> {
             .into()
         } else {
             let (txt, enabled) = match blocked {
-                Some(true) => (format!("Unblock {short}"), true),
-                Some(false) => (format!("Block {short}"), true),
-                None => (format!("Block {short}"), false),
+                Some(true) => (trf(tr("Unblock {name}"), &[("name", &short)]), true),
+                Some(false) => (trf(tr("Block {name}"), &[("name", &short)]), true),
+                None => (trf(tr("Block {name}"), &[("name", &short)]), false),
             };
             let b = button(
                 row![

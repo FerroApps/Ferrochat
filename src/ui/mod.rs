@@ -20,6 +20,7 @@ pub mod theme;
 pub mod update;
 pub mod viewer;
 
+use crate::i18n::{tr, trf};
 use chrono::{Datelike, Local, TimeZone};
 use iced::widget::{Space, button, canvas, center, column, container, row, stack, svg, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Theme, mouse};
@@ -266,13 +267,45 @@ pub fn clock(ts: i64) -> String {
     local(ts).format("%H:%M").to_string()
 }
 
+/// Weekday name in the current language.
+pub fn weekday_name(w: chrono::Weekday) -> &'static str {
+    use chrono::Weekday::*;
+    match w {
+        Mon => tr("Monday"),
+        Tue => tr("Tuesday"),
+        Wed => tr("Wednesday"),
+        Thu => tr("Thursday"),
+        Fri => tr("Friday"),
+        Sat => tr("Saturday"),
+        Sun => tr("Sunday"),
+    }
+}
+
+/// Month name in the current language (`month` is 1-12).
+pub fn month_name(month: u32) -> &'static str {
+    match month {
+        1 => tr("January"),
+        2 => tr("February"),
+        3 => tr("March"),
+        4 => tr("April"),
+        5 => tr("May"),
+        6 => tr("June"),
+        7 => tr("July"),
+        8 => tr("August"),
+        9 => tr("September"),
+        10 => tr("October"),
+        11 => tr("November"),
+        _ => tr("December"),
+    }
+}
+
 /// Chat list timestamp: time today, "Yesterday", weekday, or date.
 pub fn list_time(ts: i64, now: i64) -> String {
     let (d, today) = (local_day(ts), local_day(now));
     match today - d {
         0 => clock(ts),
-        1 => "Yesterday".into(),
-        2..=6 => local(ts).format("%A").to_string(),
+        1 => tr("Yesterday").into(),
+        2..=6 => weekday_name(local(ts).weekday()).into(),
         _ => local(ts).format("%d/%m/%Y").to_string(),
     }
 }
@@ -281,12 +314,14 @@ pub fn list_time(ts: i64, now: i64) -> String {
 pub fn last_seen_label(ts: i64, now: i64) -> String {
     let (d, today) = (local_day(ts), local_day(now));
     match today - d {
-        0 => format!("last seen today at {}", clock(ts)),
-        1 => format!("last seen yesterday at {}", clock(ts)),
-        _ => format!(
-            "last seen {} at {}",
-            local(ts).format("%d/%m/%Y"),
-            clock(ts)
+        0 => trf(tr("last seen today at {time}"), &[("time", &clock(ts))]),
+        1 => trf(tr("last seen yesterday at {time}"), &[("time", &clock(ts))]),
+        _ => trf(
+            tr("last seen {date} at {time}"),
+            &[
+                ("date", &local(ts).format("%d/%m/%Y")),
+                ("time", &clock(ts)),
+            ],
         ),
     }
 }
@@ -294,11 +329,19 @@ pub fn last_seen_label(ts: i64, now: i64) -> String {
 /// Day separator label in the conversation.
 pub fn day_separator(ts: i64, now: i64) -> String {
     let dt = local(ts);
+    let long = trf(
+        tr("{day} {month} {year}"),
+        &[
+            ("day", &dt.day()),
+            ("month", &month_name(dt.month())),
+            ("year", &dt.year()),
+        ],
+    );
     crate::app::state::day_label(
         local_day(ts),
         local_day(now),
-        &dt.format("%A").to_string(),
-        &dt.format("%-d %B %Y").to_string(),
+        weekday_name(dt.weekday()),
+        &long,
     )
     .to_uppercase()
 }

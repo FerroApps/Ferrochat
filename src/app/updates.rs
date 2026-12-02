@@ -1,6 +1,7 @@
 //! Updater glue: timers, checks, install runs and restart as iced tasks.
 //! The decisions are in `update::state::Updater`.
 
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
 use iced::Task;
@@ -179,7 +180,7 @@ impl App {
                 Task::batch([persist, arm])
             }
             UpdateMsg::CopyCommand => {
-                self.toast("Command copied to the clipboard.");
+                self.toast(tr("Command copied to the clipboard."));
                 iced::clipboard::write(method::cargo_command())
             }
             UpdateMsg::OpenReleasePage => {
@@ -195,7 +196,7 @@ impl App {
             InstallMethod::Unmanaged(_) => return self.on_update(UpdateMsg::OpenReleasePage),
         };
         let Some((_, policy)) = self.updater.api.clone() else {
-            self.toast("Updates cannot be installed in this mode.");
+            self.toast(tr("Updates cannot be installed in this mode."));
             return Task::none();
         };
         let Some((run, package, cancel)) = self.updater.begin_install() else {
@@ -239,7 +240,7 @@ impl App {
             return Task::none();
         };
         if self.cfg.mock {
-            self.toast("Restart is not available in mock mode.");
+            self.toast(tr("Restart is not available in mock mode."));
             return Task::none();
         }
         restart::request(restart::Restart {

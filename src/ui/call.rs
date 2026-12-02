@@ -4,6 +4,7 @@
 //! call has video (like the video viewer: the chat behind it is not
 //! rebuilt for every frame).
 
+use crate::i18n::tr;
 use iced::widget::{Space, button, column, container, image, mouse_area, row, stack, text};
 use iced::{Alignment, ContentFit, Length};
 
@@ -133,10 +134,10 @@ fn upgrade_prompt<'a>(app: &'a App, c: &Call) -> El<'a> {
                 .color(p.text_primary)
                 .align_x(Alignment::Center),
             row![
-                button(text("Not now").size(13))
+                button(text(tr("Not now")).size(13))
                     .style(theme::link_button(t))
                     .on_press(ui(CallUi::DeclineUpgrade)),
-                button(text("Switch").size(13))
+                button(text(tr("Switch")).size(13))
                     .style(theme::link_button(t))
                     .on_press(ui(CallUi::AcceptUpgrade)),
             ]
@@ -178,11 +179,11 @@ pub fn panel(app: &App) -> Option<El<'_>> {
     }
     col = col.push(text(c.status(now)).size(14).color(p.text_secondary));
     let note = match c.phase {
-        Phase::Incoming if c.group => {
-            Some("Group calls are not supported yet: answer on your phone.")
-        }
+        Phase::Incoming if c.group => Some(tr(
+            "Group calls are not supported yet: answer on your phone.",
+        )),
         _ if c.vid.as_ref().is_some_and(|v| v.requested) => {
-            Some("Waiting for the other person to turn on video…")
+            Some(tr("Waiting for the other person to turn on video…"))
         }
         _ => None,
     };
@@ -199,13 +200,17 @@ pub fn panel(app: &App) -> Option<El<'_>> {
             labelled(
                 app,
                 round(Icon::PhoneOff, p.danger, CallUi::Decline),
-                "Decline"
+                tr("Decline")
             ),
-            labelled(app, round(Icon::Phone, p.accent, CallUi::Accept), "Voice"),
+            labelled(
+                app,
+                round(Icon::Phone, p.accent, CallUi::Accept),
+                tr("Voice")
+            ),
             labelled(
                 app,
                 round(Icon::Video, p.accent, CallUi::AcceptVideo),
-                "Video"
+                tr("Video")
             ),
         ]
         .spacing(28)
@@ -278,11 +283,11 @@ pub fn video_view(app: &App) -> Option<El<'_>> {
             .into(),
         (_, remote) => {
             let note = if v.requested {
-                "Waiting for the other person to turn on video…"
+                tr("Waiting for the other person to turn on video…")
             } else if remote == Remote::Off {
-                "Camera off"
+                tr("Camera off")
             } else if matches!(c.phase, Phase::Active(_)) {
-                "Waiting for video…"
+                tr("Waiting for video…")
             } else {
                 ""
             };
@@ -363,9 +368,9 @@ fn self_view<'a>(app: &'a App, v: &Video) -> El<'a> {
         }
         _ => {
             let (glyph, label) = if shown {
-                (Icon::Video, "Starting camera…")
+                (Icon::Video, tr("Starting camera…"))
             } else {
-                (Icon::VideoOff, "Your camera is off")
+                (Icon::VideoOff, tr("Your camera is off"))
             };
             container(
                 column![
@@ -472,7 +477,11 @@ fn controls<'a>(app: &'a App, c: &Call, v: &Video) -> El<'a> {
         labelled(
             app,
             cam.into(),
-            if v.camera { "Camera" } else { "Camera off" }
+            if v.camera {
+                tr("Camera")
+            } else {
+                tr("Camera off")
+            }
         ),
         labelled(
             app,
@@ -482,7 +491,7 @@ fn controls<'a>(app: &'a App, c: &Call, v: &Video) -> El<'a> {
                 CallUi::ToggleMute,
                 size,
             ),
-            if c.muted { "Unmute" } else { "Mute" },
+            if c.muted { tr("Unmute") } else { tr("Mute") },
         ),
     ]
     .spacing(28)
@@ -498,21 +507,21 @@ fn controls<'a>(app: &'a App, c: &Call, v: &Video) -> El<'a> {
                     size,
                 ),
                 if v.sharing {
-                    "Stop sharing"
+                    tr("Stop sharing")
                 } else {
-                    "Share screen"
+                    tr("Share screen")
                 },
             ))
             .push(labelled(
                 app,
                 round_sized(Icon::Phone, on, CallUi::SwitchToVoice, size),
-                "Voice call",
+                tr("Voice call"),
             ));
     }
     bar.push(labelled(
         app,
         round_sized(Icon::PhoneOff, p.danger, CallUi::HangUp, size),
-        "End",
+        tr("End"),
     ))
     .into()
 }

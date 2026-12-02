@@ -8,6 +8,7 @@
 //! applied once the phone has them; without a client (tests, `--mock`
 //! before login) they apply at once.
 
+use crate::i18n::tr;
 use iced::Task;
 
 use super::message::{Done, Message, Ui};
@@ -33,9 +34,9 @@ impl MuteFor {
     /// Label in the dialog.
     pub fn label(self) -> &'static str {
         match self {
-            MuteFor::Hours8 => "8 hours",
-            MuteFor::Week => "1 week",
-            MuteFor::Always => "Always",
+            MuteFor::Hours8 => tr("8 hours"),
+            MuteFor::Week => tr("1 week"),
+            MuteFor::Always => tr("Always"),
         }
     }
 
@@ -220,7 +221,7 @@ impl App {
                 error,
             } => {
                 tracing::warn!(error = %error, "mark chat sync failed");
-                self.toast("Could not sync this change with your phone.");
+                self.toast(tr("Could not sync this change with your phone."));
                 if unread_mark {
                     self.chats.mark_read(&chat);
                 }
@@ -242,14 +243,14 @@ impl App {
                 result: Err(error), ..
             } => {
                 tracing::warn!(error = %error, "clear chat failed");
-                self.toast("Could not clear this chat. Check your connection.");
+                self.toast(tr("Could not clear this chat. Check your connection."));
                 Task::none()
             }
             ChatActDone::Deleted {
                 result: Err(error), ..
             } => {
                 tracing::warn!(error = %error, "delete chat failed");
-                self.toast("Could not delete this chat. Check your connection.");
+                self.toast(tr("Could not delete this chat. Check your connection."));
                 Task::none()
             }
         }

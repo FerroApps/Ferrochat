@@ -16,6 +16,7 @@
 //!   composited, scaled to at most [`ENCODE_MAX_EDGE`] px and encoded with
 //!   OpenH264 (Constrained Baseline) into an MP4 with one H.264 track.
 
+use crate::i18n::{tr, trf};
 use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -196,7 +197,12 @@ fn run_helper<T>(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| Failure::Unavailable(format!("cannot start the video helper: {e}")))?;
+        .map_err(|e| {
+            Failure::Unavailable(trf(
+                tr("cannot start the video helper: {error}"),
+                &[("error", &e)],
+            ))
+        })?;
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -227,6 +233,7 @@ fn run_helper<T>(
 /// [`DECODE_TIMEOUT`].
 pub fn decode_with(helper: &Path, file: &Path, spec: FrameSpec) -> Result<Frames, Failure> {
     let mut cmd = Command::new(helper);
+    cmd.env("FERRO_LANG", crate::i18n::lang_code());
     cmd.args(spec.to_args()).arg(file);
     run_helper(cmd, DECODE_TIMEOUT, |r| read_frames(r, spec))
 }
@@ -311,6 +318,7 @@ pub fn probe_with(helper: &Path, file: &Path) -> Result<Probe, Failure> {
         max_bytes: u64::from(PROBE_BOX.0 * PROBE_BOX.1 * 4) * 2,
     };
     let mut cmd = Command::new(helper);
+    cmd.env("FERRO_LANG", crate::i18n::lang_code());
     cmd.args(spec.to_args()).arg(file);
     run_helper(cmd, DECODE_TIMEOUT, |r| {
         let mut r = r;
@@ -355,6 +363,7 @@ pub fn probe_with(helper: &Path, file: &Path) -> Result<Probe, Failure> {
 /// Converts `gif` into an H.264 MP4 at `out` with the helper. Blocking.
 pub fn encode_gif_with(helper: &Path, gif: &Path, out: &Path) -> Result<(), Failure> {
     let mut cmd = Command::new(helper);
+    cmd.env("FERRO_LANG", crate::i18n::lang_code());
     cmd.arg(ENCODE_FLAG).arg(gif).arg(out);
     run_helper(cmd, ENCODE_TIMEOUT, |r| {
         let mut r = r;

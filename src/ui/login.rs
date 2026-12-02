@@ -1,5 +1,6 @@
 //! QR pairing screen ("link a device").
 
+use crate::i18n::{tr, trf};
 use iced::widget::{Space, button, center, column, container, image, row, text};
 use iced::{Alignment, Length};
 
@@ -35,15 +36,15 @@ pub fn view(app: &App) -> El<'_> {
     };
 
     let steps = column![
-        text("Steps to log in")
+        text(tr("Steps to log in"))
             .size(28)
             .font(theme::INTER)
             .color(p.text_primary),
         Space::new().height(18),
-        step(1, "Open WhatsApp on your phone"),
-        step(2, "Tap Menu or Settings and select Linked devices"),
-        step(3, "Tap Link a device"),
-        step(4, "Point your phone at this screen to scan the QR code"),
+        step(1, tr("Open WhatsApp on your phone")),
+        step(2, tr("Tap Menu or Settings and select Linked devices")),
+        step(3, tr("Tap Link a device")),
+        step(4, tr("Point your phone at this screen to scan the QR code")),
         Space::new().height(30),
         row![
             icon(Icon::CircleAlert, 16.0, p.notice_text),
@@ -84,7 +85,7 @@ pub fn view(app: &App) -> El<'_> {
                     .size(14)
                     .color(p.text_primary)
                     .align_x(Alignment::Center),
-                button(text("Try again").size(14).font(INTER_MEDIUM))
+                button(text(tr("Try again")).size(14).font(INTER_MEDIUM))
                     .padding([8, 20])
                     .style(theme::primary_button(t))
                     .on_press(Message::Ui(Ui::ReloadQr)),
@@ -106,15 +107,20 @@ pub fn view(app: &App) -> El<'_> {
             valid_for_secs,
             generation,
             ..
-        } => text(format!(
-            "Code {generation} · refreshes every {valid_for_secs}s"
+        } => text(trf(
+            tr("Code {generation} · refreshes every {valid_for_secs}s"),
+            &[
+                ("generation", generation),
+                ("valid_for_secs", valid_for_secs),
+            ],
         ))
         .size(13)
         .color(p.text_secondary)
         .into(),
-        AuthState::Restoring | AuthState::Pairing => {
-            text("Logging in…").size(13).color(p.text_secondary).into()
-        }
+        AuthState::Restoring | AuthState::Pairing => text(tr("Logging in…"))
+            .size(13)
+            .color(p.text_secondary)
+            .into(),
         AuthState::LoggedOut { reason } => {
             text(reason.as_str()).size(13).color(p.notice_text).into()
         }
@@ -152,7 +158,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let footer = row![
         icon(Icon::Lock, 13.0, p.text_secondary),
-        text("Your personal messages are end-to-end encrypted")
+        text(tr("Your personal messages are end-to-end encrypted"))
             .size(13)
             .color(p.text_secondary),
     ]
@@ -182,7 +188,7 @@ fn qr_placeholder(app: &App, side: f32, expired: bool) -> El<'_> {
                 container(icon(Icon::RefreshCw, 28.0, p.accent_text))
                     .padding(16)
                     .style(theme::rounded(p.accent, 40.0)),
-                text("Click to reload QR code")
+                text(tr("Click to reload QR code"))
                     .size(14)
                     .color(p.text_primary)
                     .font(INTER_MEDIUM),
@@ -194,7 +200,7 @@ fn qr_placeholder(app: &App, side: f32, expired: bool) -> El<'_> {
         .on_press(Message::Ui(Ui::ReloadQr))
         .into()
     } else {
-        text("Generating QR code…")
+        text(tr("Generating QR code…"))
             .size(14)
             .color(p.text_secondary)
             .into()
@@ -216,7 +222,7 @@ fn reset_button(app: &App) -> El<'_> {
         return Space::new().into();
     }
     button(
-        text("Discard saved session and link again")
+        text(tr("Discard saved session and link again"))
             .size(13)
             .font(INTER_MEDIUM),
     )

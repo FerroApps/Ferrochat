@@ -1,5 +1,6 @@
 //! Conversation panel: header, bubbles, composer; empty state; image viewer.
 
+use crate::i18n::{tr, trf};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Space, button, center, checkbox, column, container, image, mouse_area, opaque, row, scrollable,
@@ -40,11 +41,13 @@ pub fn empty(app: &App) -> El<'_> {
             container(icon(Icon::Laptop, 64.0, p.text_secondary))
                 .padding(28)
                 .style(theme::rounded(p.bg_elevated, 60.0)),
-            text("Ferrochat for Linux").size(30).color(p.text_primary),
-            text(
+            text(tr("Ferrochat for Linux"))
+                .size(30)
+                .color(p.text_primary),
+            text(tr(
                 "Send and receive messages from your computer. Your phone stays the \
                  primary device; Ferrochat is linked to it."
-            )
+            ))
             .size(14)
             .color(p.text_secondary)
             .align_x(Alignment::Center)
@@ -52,7 +55,7 @@ pub fn empty(app: &App) -> El<'_> {
             Space::new().height(Length::Fill).height(40),
             row![
                 icon(Icon::Lock, 13.0, p.text_secondary),
-                text("Your personal messages are end-to-end encrypted")
+                text(tr("Your personal messages are end-to-end encrypted"))
                     .size(13)
                     .color(p.text_secondary),
             ]
@@ -91,10 +94,10 @@ fn drop_overlay(app: &App) -> El<'_> {
     let card = container(
         column![
             icon(Icon::Paperclip, 44.0, p.accent),
-            text("Drop files here to send them")
+            text(tr("Drop files here to send them"))
                 .size(m.text + 3.0)
                 .color(p.text_primary),
-            text("Photos, videos, GIFs and documents")
+            text(tr("Photos, videos, GIFs and documents"))
                 .size(m.text - 1.0)
                 .color(p.text_secondary),
         ]
@@ -148,18 +151,18 @@ fn view_inner<'a>(app: &'a App, conv: &'a Conversation) -> El<'a> {
                 break;
             }
         }
-        senders.push("You".into());
+        senders.push(tr("You").into());
         senders.join(", ")
     } else {
         match app.presence.get(&conv.chat) {
-            Some(p) if p.online => "online".into(),
+            Some(p) if p.online => tr("online").into(),
             Some(p) if p.last_seen.is_some() => {
                 last_seen_label(p.last_seen.unwrap_or_default(), now)
             }
-            _ => "click here for contact info".into(),
+            _ => tr("click here for contact info").into(),
         }
     };
-    let subtitle_color = if typing.is_some() || subtitle == "online" {
+    let subtitle_color = if typing.is_some() || subtitle == tr("online") {
         p.accent
     } else {
         p.text_secondary
@@ -214,10 +217,10 @@ fn view_inner<'a>(app: &'a App, conv: &'a Conversation) -> El<'a> {
             container(
                 row![
                     icon(Icon::Lock, 12.0, p.notice_text),
-                    text(
+                    text(tr(
                         "Messages are end-to-end encrypted. No one outside of this chat, not \
                          even WhatsApp, can read or listen to them."
-                    )
+                    ))
                     .size(12.5)
                     .color(p.notice_text)
                     .align_x(Alignment::Center),
@@ -236,7 +239,7 @@ fn view_inner<'a>(app: &'a App, conv: &'a Conversation) -> El<'a> {
     if conv.has_more {
         items.push(
             container(
-                text("Scroll up to load older messages")
+                text(tr("Scroll up to load older messages"))
                     .size(12)
                     .color(p.text_secondary),
             )
@@ -270,11 +273,11 @@ fn view_inner<'a>(app: &'a App, conv: &'a Conversation) -> El<'a> {
         {
             items.push(
                 container(
-                    text(format!(
-                        "{} unread message{}",
-                        d.count,
-                        if d.count == 1 { "" } else { "s" }
-                    ))
+                    text(if d.count == 1 {
+                        trf(tr("{count} unread message"), &[("count", &d.count)])
+                    } else {
+                        trf(tr("{count} unread messages"), &[("count", &d.count)])
+                    })
                     .size(12.5)
                     .color(p.text_primary),
                 )
@@ -381,7 +384,9 @@ fn selection_bar<'a>(app: &'a App, sel: &'a crate::app::forward::Selection) -> E
                 .padding(8)
                 .style(theme::icon_button(t, false))
                 .on_press(Message::Ui(Ui::Forward(Fwd::CancelSelect))),
-            text(format!("{n} selected")).size(15).color(p.text_primary),
+            text(trf(tr("{count} selected"), &[("count", &n)]))
+                .size(15)
+                .color(p.text_primary),
             fill(),
             fwd,
         ]
@@ -472,16 +477,19 @@ fn search_bar<'a>(app: &'a App, cs: &'a crate::app::ChatSearch) -> El<'a> {
     let status = if cs.query.trim().chars().count() < 2 {
         String::new()
     } else if cs.hits.is_empty() {
-        "No results".to_string()
+        tr("No results").to_string()
     } else {
-        format!("{} of {}", cs.index + 1, cs.hits.len())
+        trf(
+            tr("{current} of {total}"),
+            &[("current", &(cs.index + 1)), ("total", &cs.hits.len())],
+        )
     };
     container(
         row![
             container(
                 row![
                     icon(Icon::Search, 16.0, p.text_secondary),
-                    text_input("Search in this chat", &cs.query)
+                    text_input(tr("Search in this chat"), &cs.query)
                         .id(CHAT_SEARCH_ID)
                         .on_input(|s| Message::Ui(Ui::ChatSearch(s)))
                         .on_submit(Message::Ui(Ui::ChatSearchStep { delta: 1 }))
@@ -529,7 +537,7 @@ fn reply_bar<'a>(app: &'a App, conv: &'a Conversation) -> Option<El<'a>> {
                 .map(str::to_string)
                 .unwrap_or_default();
             (
-                "Edit message".into(),
+                tr("Edit message").into(),
                 p.accent,
                 text,
                 Ui::CancelEdit,
@@ -609,7 +617,7 @@ fn quote_color(app: &App, q: &Quote) -> Color {
 /// "You" or the display name of a quoted message's author.
 fn quote_author(app: &App, q: &Quote) -> String {
     if app.own_jid.as_deref() == Some(q.sender.as_str()) {
-        "You".into()
+        tr("You").into()
     } else {
         app.chats.display_name(&q.sender)
     }
@@ -626,7 +634,10 @@ fn attach_preview<'a>(app: &'a App, a: &'a crate::app::paste::AttachPreview) -> 
     };
     let title = match a.items.len() {
         1 => first.file_name.clone(),
-        n => format!("{} and {} more", first.file_name, n - 1),
+        n => trf(
+            tr("{name} and {count} more"),
+            &[("name", &first.file_name), ("count", &(n - 1))],
+        ),
     };
     let top = row![
         button(icon(Icon::X, 22.0, p.text_secondary))
@@ -686,7 +697,7 @@ fn attach_preview<'a>(app: &'a App, a: &'a crate::app::paste::AttachPreview) -> 
         .into(),
     };
     let caption = container(
-        text_input("Add a caption", &a.caption)
+        text_input(tr("Add a caption"), &a.caption)
             .id(ATTACH_CAPTION_ID)
             .on_input(|s| Message::Ui(Ui::AttachCaption(s)))
             .on_submit(Message::Ui(Ui::AttachSend))
@@ -748,9 +759,9 @@ fn composer(app: &App) -> El<'_> {
     let input = iced::widget::text_editor(app.composer.content())
         .id(COMPOSER_ID)
         .placeholder(if app.editing.is_some() {
-            "Edit message"
+            tr("Edit message")
         } else {
-            "Type a message"
+            tr("Type a message")
         })
         .on_action(|a| Message::Ui(Ui::ComposerAction(a)))
         .key_binding(|kp| composer::key_binding(kp, Message::Ui(Ui::Send)))
@@ -817,7 +828,7 @@ fn meta_row<'a>(t: &FerroTheme, msg: &ChatMessage) -> El<'a> {
     };
     let mut r = row![].spacing(3).align_y(Alignment::Center);
     if msg.edited {
-        r = r.push(text("Edited").size(t.metrics.text_tiny).color(color));
+        r = r.push(text(tr("Edited")).size(t.metrics.text_tiny).color(color));
     }
     r = r.push(
         text(clock(msg.timestamp))
@@ -847,9 +858,9 @@ fn forwarded_label<'a>(t: &FerroTheme, msg: &ChatMessage) -> El<'a> {
     row![
         arrows,
         text(if many {
-            "Forwarded many times"
+            tr("Forwarded many times")
         } else {
-            "Forwarded"
+            tr("Forwarded")
         })
         .size(12.5)
         .font(theme::INTER)
@@ -1012,7 +1023,7 @@ fn bubble<'a>(app: &'a App, msg: &'a ChatMessage, first: bool, group: bool) -> E
                     button(
                         row![
                             icon(Icon::RotateCcw, 16.0, Color::WHITE),
-                            text("Retry").size(m.text).color(Color::WHITE),
+                            text(tr("Retry")).size(m.text).color(Color::WHITE),
                         ]
                         .spacing(6)
                         .align_y(Alignment::Center),
@@ -1061,10 +1072,14 @@ fn bubble<'a>(app: &'a App, msg: &'a ChatMessage, first: bool, group: bool) -> E
             let ext = file_name
                 .rsplit_once('.')
                 .map(|(_, e)| e.to_uppercase())
-                .unwrap_or_else(|| mimetype.rsplit('/').next().unwrap_or("FILE").to_uppercase());
+                .unwrap_or_else(|| mimetype.rsplit('/').next().unwrap_or(tr("FILE")).to_uppercase());
             let mut info = Vec::new();
             if let Some(pg) = pages {
-                info.push(format!("{pg} page{}", if *pg == 1 { "" } else { "s" }));
+                info.push(if *pg == 1 {
+                    trf(tr("{count} page"), &[("count", pg)])
+                } else {
+                    trf(tr("{count} pages"), &[("count", pg)])
+                });
             }
             info.push(ext.clone());
             info.push(human_size(*size));
@@ -1286,7 +1301,10 @@ fn bubble<'a>(app: &'a App, msg: &'a ChatMessage, first: bool, group: bool) -> E
             seconds, waveform, ..
         } => voice(app, msg, *seconds, waveform),
         Content::Unsupported(kind) => column![
-            text(format!("This message type ({kind}) isn't supported yet. Open WhatsApp on your phone to view it."))
+            text(trf(
+                tr("This message type ({kind}) isn't supported yet. Open WhatsApp on your phone to view it."),
+                &[("kind", &kind)],
+            ))
                 .size(m.text)
                 .color(p.text_secondary),
             container(meta_row(t, msg)).align_right(Length::Fill)
@@ -1296,7 +1314,7 @@ fn bubble<'a>(app: &'a App, msg: &'a ChatMessage, first: bool, group: bool) -> E
         Content::Call(log) => super::call::log_body(app, msg, log, meta_row(t, msg)),
         Content::ViewOnce => row![
             icon(Icon::CircleDashed, 16.0, p.text_secondary),
-            text("View once message: open it on your phone")
+            text(tr("View once message: open it on your phone"))
                 .size(m.text)
                 .color(p.text_secondary),
             gap(8.0),
@@ -1307,7 +1325,7 @@ fn bubble<'a>(app: &'a App, msg: &'a ChatMessage, first: bool, group: bool) -> E
         .into(),
         Content::Deleted => row![
             icon(Icon::CircleAlert, 15.0, p.text_secondary),
-            text(if out { "You deleted this message" } else { "This message was deleted" })
+            text(if out { tr("You deleted this message") } else { tr("This message was deleted") })
                 .size(m.text)
                 .color(p.text_secondary),
             gap(8.0),
@@ -1558,57 +1576,61 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> El<'a> {
         .into()
     };
     let id = msg.id.clone();
-    let mut col = column![item(Icon::Reply, "Reply", Ui::StartReply(id.clone()))];
+    let mut col = column![item(Icon::Reply, tr("Reply"), Ui::StartReply(id.clone()))];
     col = col.push(item(
         Icon::SmilePlus,
-        "React",
+        tr("React"),
         Ui::ToggleReactionPicker(id.clone()),
     ));
-    col = col.push(item(Icon::Copy, "Copy", Ui::CopyText(id.clone())));
+    col = col.push(item(Icon::Copy, tr("Copy"), Ui::CopyText(id.clone())));
     if msg.can_forward() {
         col = col.push(item(
             Icon::Forward,
-            "Forward",
+            tr("Forward"),
             Ui::Forward(Fwd::One(id.clone())),
         ));
     }
     if msg.from_me {
         col = col.push(item(
             Icon::Info,
-            "Message info",
+            tr("Message info"),
             Ui::MessageInfo(id.clone()),
         ));
     }
     let starred = app.is_starred(&msg.chat, &msg.id);
     col = col.push(item(
         if starred { Icon::StarOff } else { Icon::Star },
-        if starred { "Unstar" } else { "Star" },
+        if starred { tr("Unstar") } else { tr("Star") },
         Ui::Nav(crate::app::nav::NavMsg::ToggleStar(id.clone())),
     ));
     if let Content::Sticker { media: Some(m), .. } = &msg.content {
         let fav = app.picker.is_favourite(&m.cache_key());
         col = col.push(item(
             if fav { Icon::StarOff } else { Icon::Smile },
-            if fav { "Unfavourite" } else { "Favourite" },
+            if fav {
+                tr("Unfavourite")
+            } else {
+                tr("Favourite")
+            },
             Ui::Picker(PickerUi::FavouriteMessage(id.clone())),
         ));
     }
     if matches!(msg.content, Content::Video { .. }) {
         col = col.push(item(
             Icon::ExternalLink,
-            "Open externally",
+            tr("Open externally"),
             Ui::OpenVideoExternal(id.clone()),
         ));
     }
     if msg.can_edit(now) {
-        col = col.push(item(Icon::Pencil, "Edit", Ui::StartEdit(id.clone())));
+        col = col.push(item(Icon::Pencil, tr("Edit"), Ui::StartEdit(id.clone())));
     }
     col = col.push(item(
         Icon::Check,
-        "Select messages",
+        tr("Select messages"),
         Ui::Forward(Fwd::Select(id.clone())),
     ));
-    col = col.push(item(Icon::Trash2, "Delete", Ui::AskDelete(id)));
+    col = col.push(item(Icon::Trash2, tr("Delete"), Ui::AskDelete(id)));
     container(col.width(210))
         .padding([6, 0])
         .style(theme::popup(t, 8.0))
@@ -1864,11 +1886,11 @@ pub fn dialog<'a>(app: &'a App) -> Option<El<'a>> {
                 .into()
             };
             let mut col = column![
-                text("Delete message?").size(18).color(p.text_primary),
+                text(tr("Delete message?")).size(18).color(p.text_primary),
                 text(if msg.can_revoke(now) {
-                    "You can delete this message for everyone or just for you."
+                    tr("You can delete this message for everyone or just for you.")
                 } else {
-                    "This message will be deleted only on this device."
+                    tr("This message will be deleted only on this device.")
                 })
                 .size(14)
                 .color(p.text_secondary),
@@ -1880,7 +1902,7 @@ pub fn dialog<'a>(app: &'a App) -> Option<El<'a>> {
                 .width(Length::Fill);
             if msg.can_revoke(now) {
                 buttons = buttons.push(btn(
-                    "Delete for everyone",
+                    tr("Delete for everyone"),
                     Message::Ui(Ui::ConfirmDelete {
                         id: msg.id.clone(),
                         everyone: true,
@@ -1890,28 +1912,31 @@ pub fn dialog<'a>(app: &'a App) -> Option<El<'a>> {
             }
             buttons = buttons
                 .push(btn(
-                    "Delete for me",
+                    tr("Delete for me"),
                     Message::Ui(Ui::ConfirmDelete {
                         id: msg.id.clone(),
                         everyone: false,
                     }),
                     true,
                 ))
-                .push(btn("Cancel", Message::Ui(Ui::CloseDialog), false));
+                .push(btn(tr("Cancel"), Message::Ui(Ui::CloseDialog), false));
             col = col.push(buttons);
             col.into()
         }
         Dialog::Reactions(_) => {
             let mut col = column![
-                text(format!("{} reactions", msg.reactions.len()))
-                    .size(18)
-                    .color(p.text_primary)
+                text(trf(
+                    tr("{count} reactions"),
+                    &[("count", &msg.reactions.len())]
+                ))
+                .size(18)
+                .color(p.text_primary)
             ]
             .spacing(12);
             for r in &msg.reactions {
                 let me = app.own_jid.as_deref() == Some(r.reactor.as_str());
                 let name = if me {
-                    "You".to_string()
+                    tr("You").to_string()
                 } else {
                     app.chats.display_name(&r.reactor)
                 };
@@ -1928,10 +1953,15 @@ pub fn dialog<'a>(app: &'a App) -> Option<El<'a>> {
             }
             col = col.push(
                 container(
-                    button(text("Close").size(14.5).font(INTER_MEDIUM).color(p.accent))
-                        .padding([9, 16])
-                        .style(theme::link_button(t))
-                        .on_press(Message::Ui(Ui::CloseDialog)),
+                    button(
+                        text(tr("Close"))
+                            .size(14.5)
+                            .font(INTER_MEDIUM)
+                            .color(p.accent),
+                    )
+                    .padding([9, 16])
+                    .style(theme::link_button(t))
+                    .on_press(Message::Ui(Ui::CloseDialog)),
                 )
                 .align_right(Length::Fill),
             );
@@ -2045,7 +2075,7 @@ fn voice<'a>(app: &'a App, msg: &'a ChatMessage, seconds: u32, wf: &'a [u8]) -> 
         row![
             gap(38.0),
             text(if loading {
-                "Loading…".to_string()
+                tr("Loading…").to_string()
             } else {
                 left
             })
@@ -2113,12 +2143,12 @@ pub fn video_viewer<'a>(app: &'a App, v: &'a crate::app::video::VideoView) -> El
 
     let top = row![
         ctl(Icon::X, 22.0, Message::Ui(Ui::CloseVideo)),
-        text("Video").size(16).color(white),
+        text(tr("Video")).size(16).color(white),
         fill(),
         button(
             row![
                 icon(Icon::ExternalLink, 16.0, white),
-                text("Open externally").size(13.5).color(white),
+                text(tr("Open externally")).size(13.5).color(white),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -2159,11 +2189,11 @@ pub fn video_viewer<'a>(app: &'a App, v: &'a crate::app::video::VideoView) -> El
                     .align_x(Alignment::Center)
                     .width(480),
                 row![
-                    button(text("Open externally").size(14.5).font(INTER_MEDIUM))
+                    button(text(tr("Open externally")).size(14.5).font(INTER_MEDIUM))
                         .padding([9, 16])
                         .style(theme::chip(t, true))
                         .on_press(Message::Ui(Ui::OpenVideoExternal(v.id.clone()))),
-                    button(text("Close").size(14.5).font(INTER_MEDIUM))
+                    button(text(tr("Close")).size(14.5).font(INTER_MEDIUM))
                         .padding([9, 16])
                         .style(theme::chip(t, false))
                         .on_press(Message::Ui(Ui::CloseVideo)),
@@ -2176,9 +2206,9 @@ pub fn video_viewer<'a>(app: &'a App, v: &'a crate::app::video::VideoView) -> El
         .into(),
         (None, phase) => {
             let label = if *phase == VideoPhase::Downloading {
-                "Downloading video…"
+                tr("Downloading video…")
             } else {
-                "Starting playback…"
+                tr("Starting playback…")
             };
             let backdrop: El<'a> = match thumb {
                 Some(h) => image(h)

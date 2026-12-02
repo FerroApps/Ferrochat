@@ -21,6 +21,8 @@ pub struct Settings {
     pub muted: bool,
     /// Look for a new release at start and every few hours.
     pub check_updates: bool,
+    /// Interface language (System follows the environment).
+    pub language: crate::i18n::LangPref,
 }
 
 impl Default for Settings {
@@ -30,6 +32,7 @@ impl Default for Settings {
             start_minimized: false,
             muted: false,
             check_updates: true,
+            language: crate::i18n::LangPref::System,
         }
     }
 }
@@ -68,6 +71,7 @@ mod tests {
     fn defaults_close_to_tray_on() {
         let s = Settings::default();
         assert!(s.close_to_tray && !s.start_minimized && !s.muted && s.check_updates);
+        assert_eq!(s.language, crate::i18n::LangPref::System);
     }
 
     #[test]
@@ -78,6 +82,7 @@ mod tests {
             start_minimized: true,
             muted: true,
             check_updates: false,
+            language: crate::i18n::LangPref::Es,
         };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);

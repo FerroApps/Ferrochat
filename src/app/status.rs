@@ -7,6 +7,7 @@
 //! when the viewer reaches them, held in a byte-budgeted LRU and turned into
 //! `image::Handle`s in `update`, never in `view`.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 use iced::Task;
@@ -819,12 +820,12 @@ impl App {
             TEXT_FONTS[c.font % TEXT_FONTS.len()],
         );
         let Some(client) = self.client.clone() else {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         };
         let recipients = self.status_audience();
         if recipients.is_empty() {
-            self.toast("No saved contacts to share a status with.");
+            self.toast(tr("No saved contacts to share a status with."));
             return Task::none();
         }
         if let Some(c) = self.status.compose.as_mut() {
@@ -874,7 +875,7 @@ impl App {
                         font,
                     },
                 };
-                self.toast("Status posted.");
+                self.toast(tr("Status posted."));
                 self.on_status_items(vec![item])
             }
             Err(e) => {
@@ -882,7 +883,7 @@ impl App {
                 if let Some(c) = self.status.compose.as_mut() {
                     c.sending = false;
                 }
-                self.toast("Could not post your status.");
+                self.toast(tr("Could not post your status."));
                 Task::none()
             }
         }

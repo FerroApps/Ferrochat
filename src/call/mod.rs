@@ -10,6 +10,7 @@ pub mod audio;
 pub mod helper;
 pub mod video;
 
+use crate::i18n::{tr, trf};
 use std::collections::VecDeque;
 
 use crate::net::{
@@ -131,11 +132,11 @@ impl Call {
     /// The status line of the call panel.
     pub fn status(&self, now: i64) -> String {
         match self.phase {
-            Phase::Incoming if self.video => "Incoming video call".into(),
-            Phase::Incoming => "Incoming voice call".into(),
-            Phase::Calling => "Calling…".into(),
-            Phase::Ringing => "Ringing…".into(),
-            Phase::Connecting => "Connecting…".into(),
+            Phase::Incoming if self.video => tr("Incoming video call").into(),
+            Phase::Incoming => tr("Incoming voice call").into(),
+            Phase::Calling => tr("Calling…").into(),
+            Phase::Ringing => tr("Ringing…").into(),
+            Phase::Connecting => tr("Connecting…").into(),
             Phase::Active(t) => {
                 let s = (now - t).max(0) as u32;
                 if s >= 3600 {
@@ -508,7 +509,7 @@ impl Calls {
                     c.vid = None;
                     out.push(Effect::CloseVideo);
                     out.push(Effect::Toast(
-                        "The video call request was not accepted.".into(),
+                        tr("The video call request was not accepted.").into(),
                     ));
                 }
             }
@@ -516,7 +517,7 @@ impl Calls {
                 c.peer_asks_video = false;
                 if c.vid.take().is_some() {
                     out.push(Effect::CloseVideo);
-                    out.push(Effect::Toast("Switched to a voice call.".into()));
+                    out.push(Effect::Toast(tr("Switched to a voice call.").into()));
                 }
             }
         }
@@ -594,11 +595,11 @@ impl Calls {
 
     fn place(&mut self, chat: &str, video: bool, now: i64) -> Vec<Effect> {
         if self.busy() {
-            return vec![Effect::Toast("You're already in a call.".into())];
+            return vec![Effect::Toast(tr("You're already in a call.").into())];
         }
         if is_group_jid(chat) {
             return vec![Effect::Toast(
-                "Group calls are not supported yet. Start the call on your phone.".into(),
+                tr("Group calls are not supported yet. Start the call on your phone.").into(),
             )];
         }
         self.current = Some(Call {
@@ -642,7 +643,10 @@ impl Calls {
                     out.push(Effect::CloseVideo);
                 }
                 out.push(Effect::CloseAudio);
-                out.push(Effect::Toast(format!("Couldn't start the call: {e}")));
+                out.push(Effect::Toast(trf(
+                    tr("Couldn't start the call: {error}"),
+                    &[("error", &e)],
+                )));
             }
             Err(_) => {}
         }

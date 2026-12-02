@@ -7,6 +7,7 @@
 //! The clipboard is read with `arboard` on a blocking thread
 //! ([`read_clipboard`]); the rest is pure and unit-tested.
 
+use crate::i18n::{tr, trf};
 use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named, key::Physical};
@@ -283,13 +284,13 @@ pub struct Staged {
 pub fn prepare_path(path: &Path) -> Result<OutgoingMedia, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err("Folders can't be sent.".into());
+        return Err(tr("Folders can't be sent.").into());
     }
     if meta.len() == 0 {
-        return Err("Empty files can't be sent.".into());
+        return Err(tr("Empty files can't be sent.").into());
     }
     if meta.len() > crate::media::MAX_DOWNLOAD_BYTES {
-        return Err("Files over 100 MB cannot be sent.".to_string());
+        return Err(tr("Files over 100 MB cannot be sent.").to_string());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     Ok(media_image::outgoing_from_file(path, bytes, None))
@@ -300,8 +301,9 @@ impl Staged {
     pub fn from_paths(mut paths: Vec<PathBuf>, pasted: bool) -> Self {
         let mut problems = Vec::new();
         if paths.len() > MAX_PASTED_FILES {
-            problems.push(format!(
-                "Only {MAX_PASTED_FILES} files can be sent at once."
+            problems.push(trf(
+                tr("Only {max} files can be sent at once."),
+                &[("max", &MAX_PASTED_FILES)],
             ));
             paths.truncate(MAX_PASTED_FILES);
         }
@@ -340,7 +342,7 @@ impl Staged {
             Err(_) => Self::finish(
                 Vec::new(),
                 Vec::new(),
-                vec!["The copied image could not be read.".into()],
+                vec![tr("The copied image could not be read.").into()],
             ),
         }
     }
@@ -392,9 +394,9 @@ impl Staged {
             }
             Err(e) => {
                 tracing::info!(error = %e, gif = pending.gif, "video not readable, sent as a file");
-                self.problems.push(format!(
-                    "{}: can't be played here, it will be sent as a file.",
-                    item.file_name
+                self.problems.push(trf(
+                    tr("{name}: can't be played here, it will be sent as a file."),
+                    &[("name", &item.file_name)],
                 ));
             }
         }

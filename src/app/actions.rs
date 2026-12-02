@@ -2,6 +2,7 @@
 //! replies, reactions, edits and deletes, search and jumping, profile
 //! pictures, typing / presence and group receipts.
 
+use crate::i18n::tr;
 use std::time::{Instant, SystemTime};
 
 use iced::Task;
@@ -268,7 +269,7 @@ impl App {
         }
         let me = self.own();
         if me.is_empty() {
-            self.toast("Not connected yet.");
+            self.toast(tr("Not connected yet."));
             return Task::none();
         }
         let previous = m
@@ -325,7 +326,7 @@ impl App {
             return Task::none();
         };
         tracing::warn!(error = %e, "reaction failed");
-        self.toast("Could not send the reaction.");
+        self.toast(tr("Could not send the reaction."));
         let me = self.own();
         let restore = previous.unwrap_or_default();
         let ts = now_secs();
@@ -362,7 +363,9 @@ impl App {
             return Task::none();
         };
         if !m.can_edit(now_secs()) {
-            self.toast("Messages can only be edited within 15 minutes of sending.");
+            self.toast(tr(
+                "Messages can only be edited within 15 minutes of sending.",
+            ));
             return Task::none();
         }
         let Content::Text(t) = &m.content else {
@@ -438,7 +441,7 @@ impl App {
             return Task::none();
         }
         if !m.can_edit(now_secs()) {
-            self.toast("The 15 minute edit window has passed.");
+            self.toast(tr("The 15 minute edit window has passed."));
             return Task::none();
         }
         let content = Content::Text(text.clone());
@@ -480,7 +483,9 @@ impl App {
         let now = now_secs();
         if everyone {
             if !m.can_revoke(now) {
-                self.toast("Messages can only be deleted for everyone within about 2 days.");
+                self.toast(tr(
+                    "Messages can only be deleted for everyone within about 2 days.",
+                ));
                 return Task::none();
             }
             let deleted = ChatMessage {
@@ -573,9 +578,9 @@ impl App {
         if let Err(e) = result {
             tracing::warn!(error = %e, what, "action failed");
             self.toast(match what {
-                "edit" => "Could not edit the message. Try again.",
-                "delete for everyone" => "Could not delete the message for everyone.",
-                _ => "Deleted here, but it could not be synced to your other devices.",
+                "edit" => tr("Could not edit the message. Try again."),
+                "delete for everyone" => tr("Could not delete the message for everyone."),
+                _ => tr("Deleted here, but it could not be synced to your other devices."),
             });
         }
     }
@@ -705,7 +710,7 @@ impl App {
                 }),
                 None => Message::done(Done::ActionDone {
                     what: "jump",
-                    result: Err("original message is not in the local history".into()),
+                    result: Err(tr("original message is not in the local history").into()),
                 }),
             },
         )
@@ -1114,7 +1119,7 @@ impl App {
             return Task::none();
         };
         if self.cfg.mock {
-            self.toast("Opening other apps is disabled in mock mode.");
+            self.toast(tr("Opening other apps is disabled in mock mode."));
             return Task::none();
         }
         let Some(client) = self.client.clone() else {
@@ -1123,7 +1128,7 @@ impl App {
         let dir = self.video_dir();
         let ext = video_extension(&mref.mimetype);
         let name = format!("{}.{ext}", avatar::name_hash(&mref.cache_key()));
-        self.toast("Downloading video…");
+        self.toast(tr("Downloading video…"));
         Task::perform(
             async move {
                 let path = dir.join(&name);
