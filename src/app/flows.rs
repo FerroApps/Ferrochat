@@ -1098,6 +1098,171 @@ async fn read_receipts_go_to_the_lid_a_message_came_from() {
     assert_eq!(unread(&h, MARCOS), 0);
 }
 
+// ---------------------------------------------- read on another device
+
+fn cached_unread(h: &Harness, chat: &str) -> u32 {
+    h.app
+        .store
+        .chat_rows()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.meta.id == chat)
+        .map(|r| r.meta.unread)
+        .unwrap_or(0)
+}
+
+/// `Event::ReadElsewhere` as `convert::receipt_events` builds it from our
+/// phone's receipt (`chat: None` in a direct chat).
+fn phone_read(chat: Option<&str>, ids: &[&str]) -> Event {
+    Event::ReadElsewhere {
+        chat: chat.map(str::to_string),
+        ids: ids.iter().map(|i| i.to_string()).collect(),
+        timestamp: 2_000_000_100,
+    }
+}
+
+#[tokio::test]
+async fn reading_a_chat_on_the_phone_clears_the_badge_and_the_cache() {
+    let mut h = Harness::new().await;
+    for (i, id) in ["P1", "P2", "P3"].iter().enumerate() {
+        arrive(&mut h, incoming(PABLO, id, 2_000_000_000 + i as i64)).await;
+    }
+    assert_eq!(unread(&h, PABLO), 3);
+    assert_eq!(cached_unread(&h, PABLO), 3);
+    let sent_before = h.fake.log().len();
+    // The phone read up to P2: P3 is still unread.
+    h.net(phone_read(None, &["P1", "P2"])).await;
+    assert_eq!(unread(&h, PABLO), 1);
+    assert_eq!(cached_unread(&h, PABLO), 1);
+    h.net(phone_read(None, &["P3"])).await;
+    assert_eq!(unread(&h, PABLO), 0);
+    assert_eq!(cached_unread(&h, PABLO), 0);
+    // An old receipt replayed later never brings the badge back.
+    h.net(phone_read(None, &["P1"])).await;
+    assert_eq!(unread(&h, PABLO), 0);
+    assert_eq!(h.fake.log().len(), sent_before, "nothing is sent back");
+    // Unknown ids change nothing.
+    arrive(&mut h, incoming(PABLO, "P4", 2_000_000_010)).await;
+    h.net(phone_read(None, &["not-cached"])).await;
+    assert_eq!(unread(&h, PABLO), 1);
+}
+
+#[tokio::test]
+async fn reading_a_group_on_the_phone_clears_its_badge() {
+    let mut h = Harness::new().await;
+    let mut m = incoming(ARCHIVED_GROUP, "G1", 2_000_000_000);
+    m.sender = "34611111111@s.whatsapp.net".into();
+    arrive(&mut h, m).await;
+    let before = unread(&h, ARCHIVED_GROUP);
+    assert!(before >= 1);
+    h.net(phone_read(Some(ARCHIVED_GROUP), &["G1"])).await;
+    assert_eq!(unread(&h, ARCHIVED_GROUP), 0);
+    assert_eq!(cached_unread(&h, ARCHIVED_GROUP), 0);
+}
+
+#[tokio::test]
+async fn a_phone_read_of_a_lid_message_lands_in_the_phone_number_chat() {
+    let mut h = Harness::new().await;
+    h.net(Event::LidMappings(vec![(
+        "555000111@lid".into(),
+        PABLO.into(),
+    )]))
+    .await;
+    arrive(&mut h, incoming("555000111@lid", "L1", 2_000_000_000)).await;
+    assert_eq!(unread(&h, PABLO), 1);
+    h.net(phone_read(None, &["L1"])).await;
+    assert_eq!(unread(&h, PABLO), 0);
+    assert_eq!(cached_unread(&h, PABLO), 0);
+}
+
+#[tokio::test]
+async fn offline_messages_read_on_the_phone_arrive_read() {
+    let mut h = Harness::new().await;
+    // The offline drain delivers the messages and our phone's receipt
+    // back to back: the receipt waits for the cache write.
+    let msgs = Event::Messages {
+        messages: vec![
+            incoming(PABLO, "O1", 2_000_000_000),
+            incoming(PABLO, "O2", 2_000_000_001),
+        ],
+        origin: crate::net::Origin::Offline,
+    };
+    let t1 = h.app.update(super::Message::Net(msgs));
+    let t2 = h.app.update(super::Message::Net(phone_read(None, &["O2"])));
+    h.pump(iced::Task::batch([t1, t2])).await;
+    assert_eq!(unread(&h, PABLO), 0);
+    assert_eq!(cached_unread(&h, PABLO), 0);
+}
+
+#[tokio::test]
+async fn a_phone_read_while_the_chat_is_open_unfocused_sends_no_receipts_later() {
+    let mut h = Harness::new().await;
+    h.ui(Ui::OpenChat(MARCOS.into())).await;
+    let t = h.app.update(super::Message::Focus(false));
+    h.pump(t).await;
+    arrive(&mut h, incoming(MARCOS, "F1", 2_000_000_000)).await;
+    assert_eq!(unread(&h, MARCOS), 1);
+    h.net(phone_read(None, &["F1"])).await;
+    assert_eq!(unread(&h, MARCOS), 0);
+    let t = h.app.update(super::Message::Focus(true));
+    h.pump(t).await;
+    assert!(read_sent(&h, "F1").is_none(), "already read on the phone");
+}
+
+#[tokio::test]
+async fn mark_as_read_and_unread_from_the_phone() {
+    let mut h = Harness::new().await;
+    arrive(&mut h, incoming(STRANGER, "K1", 2_000_000_000)).await;
+    arrive(&mut h, incoming(STRANGER, "K2", 2_000_000_050)).await;
+    assert_eq!(unread(&h, STRANGER), 2);
+    // markChatAsRead { read: true, messageRange up to K1 }: K2 stays.
+    h.net(Event::ChatRead {
+        chat: STRANGER.into(),
+        upto: 2_000_000_000,
+    })
+    .await;
+    assert_eq!(unread(&h, STRANGER), 1);
+    assert_eq!(cached_unread(&h, STRANGER), 1);
+    h.net(Event::ChatRead {
+        chat: STRANGER.into(),
+        upto: 2_000_000_050,
+    })
+    .await;
+    assert_eq!(unread(&h, STRANGER), 0);
+    assert_eq!(cached_unread(&h, STRANGER), 0);
+    // "Mark as unread" on the phone: one, persisted.
+    h.net(Event::ChatMarkedUnread {
+        chat: STRANGER.into(),
+    })
+    .await;
+    assert_eq!(unread(&h, STRANGER), 1);
+    assert_eq!(cached_unread(&h, STRANGER), 1);
+    // Then read on the phone again.
+    h.net(phone_read(None, &["K2"])).await;
+    assert_eq!(unread(&h, STRANGER), 0);
+    assert_eq!(cached_unread(&h, STRANGER), 0);
+}
+
+#[tokio::test]
+async fn the_phone_reading_our_notes_to_self_turns_them_blue() {
+    let mut h = Harness::new().await;
+    let mut m = incoming(OWN_JID, "N1", 2_000_000_000);
+    m.from_me = true;
+    m.sender = OWN_JID.into();
+    m.status = crate::net::ReceiptStatus::Sent;
+    arrive(&mut h, m).await;
+    h.net(phone_read(None, &["N1"])).await;
+    let row = h
+        .app
+        .store
+        .load_messages(OWN_JID, None, 50)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.id == "N1")
+        .unwrap();
+    assert_eq!(row.status, crate::net::ReceiptStatus::Read);
+}
+
 #[tokio::test]
 async fn archived_chats_stay_off_the_tray_badge_and_notifications() {
     let mut h = Harness::new().await;

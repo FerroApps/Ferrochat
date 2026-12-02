@@ -112,6 +112,8 @@ impl App {
 
     pub(super) fn quit(&mut self) -> Task<Message> {
         super::picker::remove_mock_shelf(&self.cfg);
+        // A video call's helper (camera, portal session) goes at once.
+        self.call_media = super::call::CallMedia::default();
         iced::exit()
     }
 

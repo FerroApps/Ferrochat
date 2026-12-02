@@ -17,13 +17,29 @@
 //! fast as it can and writes evenly spaced, timed pictures (inline GIF
 //! playback, then exit), and `--gif-to-mp4 <in.gif> <out.mp4>` converts a
 //! GIF into the H.264 MP4 WhatsApp sends as a GIF.
+//!
+//! `--call` is the video side of a call (`call.rs`): camera / screen
+//! capture, H.264 encoding of our video and decoding of the peer's, framed
+//! by `ferrochat::media::call_proto`.
 
 #[cfg(unix)]
 mod audio;
 #[cfg(unix)]
+mod call;
+#[cfg(unix)]
+mod capture;
+#[cfg(unix)]
 mod demux;
 #[cfg(unix)]
 mod encode;
+#[cfg(unix)]
+mod frame;
+#[cfg(unix)]
+mod portal;
+#[cfg(unix)]
+mod pw;
+#[cfg(unix)]
+mod v4l2;
 #[cfg(unix)]
 mod yuv;
 
@@ -77,6 +93,9 @@ mod player {
 
     pub fn run() {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some(ferrochat::media::call_proto::CALL_FLAG) {
+            super::call::run();
+        }
         let mode = match args.as_slice() {
             [flag, b, n, bytes, path] if flag == FRAMES_FLAG => {
                 match FrameSpec::parse(b, n, bytes) {
@@ -138,7 +157,8 @@ mod player {
         eprintln!(
             "usage: ferrochat-player <file>\n       \
              ferrochat-player --frames <w>x<h> <frames> <bytes> <file>\n       \
-             ferrochat-player --gif-to-mp4 <in.gif> <out.mp4>"
+             ferrochat-player --gif-to-mp4 <in.gif> <out.mp4>\n       \
+             ferrochat-player --call"
         );
         std::process::exit(2);
     }

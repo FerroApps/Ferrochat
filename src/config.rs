@@ -85,6 +85,12 @@ pub enum ScreenshotTarget {
     Call,
     /// A call in progress.
     CallActive,
+    /// A video call in progress (generated pictures).
+    VideoCall,
+    /// A video call sharing the screen (generated pictures).
+    VideoCallShare,
+    /// A video call ringing here.
+    IncomingVideo,
     /// The drawer's Stickers tab (favourite and recent stickers) over a
     /// chat with an animated sticker and a GIF.
     Stickers,
@@ -172,6 +178,9 @@ impl ScreenshotTarget {
             "update-settings" => Some(Self::UpdateSettings),
             "call" | "call-incoming" => Some(Self::Call),
             "call-active" => Some(Self::CallActive),
+            "video-call" => Some(Self::VideoCall),
+            "video-call-share" => Some(Self::VideoCallShare),
+            "incoming-video" => Some(Self::IncomingVideo),
             "stickers" => Some(Self::Stickers),
             "gifs" | "gif" => Some(Self::Gifs),
             _ => None,

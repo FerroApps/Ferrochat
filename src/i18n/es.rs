@@ -1162,10 +1162,6 @@ pub(super) static ES: &[(&str, &str)] = &[
     ("video", "video"),
     ("voice", "voz"),
     (
-        "Video calls are not supported yet. Start a voice call, or call from your phone.",
-        "Las videollamadas aún no son compatibles. Inicia una llamada de voz o llama desde tu teléfono.",
-    ),
-    (
         "Couldn't decline the call: {error}",
         "No se pudo rechazar la llamada: {error}",
     ),
@@ -1583,4 +1579,56 @@ pub(super) static ES: &[(&str, &str)] = &[
     ("🎥 Video", "🎥 Video"),
     ("not connected", "sin conexión"),
     ("Send sticker", "Enviar sticker"),
+    (
+        "The {helper} helper was not found next to Ferrochat.",
+        "No se encontró el asistente {helper} junto a Ferrochat.",
+    ),
+    (
+        "Couldn't start video: {e}",
+        "No se pudo iniciar el vídeo: {e}",
+    ),
+    (
+        "Couldn't open the camera: {detail}",
+        "No se pudo abrir la cámara: {detail}",
+    ),
+    (
+        "Screen sharing stopped: {detail}",
+        "Se detuvo la pantalla compartida: {detail}",
+    ),
+    ("Video stopped: {detail}", "Se detuvo el vídeo: {detail}"),
+    (
+        "The video helper stopped.",
+        "El asistente de vídeo se detuvo.",
+    ),
+    (
+        "Couldn't switch to voice: {e}",
+        "No se pudo cambiar a voz: {e}",
+    ),
+    (
+        "Couldn't switch to video: {e}",
+        "No se pudo cambiar a vídeo: {e}",
+    ),
+    (
+        "The video call request was not accepted.",
+        "No se aceptó la solicitud de videollamada.",
+    ),
+    (
+        "Switched to a voice call.",
+        "Se cambió a una llamada de voz.",
+    ),
+    ("Camera off", "Cámara apagada"),
+    ("Camera", "Cámara"),
+    ("Not now", "Ahora no"),
+    ("Share screen", "Compartir pantalla"),
+    ("Starting camera…", "Iniciando la cámara…"),
+    ("Stop sharing", "Dejar de compartir"),
+    ("Switch", "Cambiar"),
+    ("Voice call", "Llamada de voz"),
+    ("Waiting for video…", "Esperando el vídeo…"),
+    ("Your camera is off", "Tu cámara está apagada"),
+    (
+        "Waiting for the other person to turn on video…",
+        "Esperando a que la otra persona active el vídeo…",
+    ),
+    ("End", "Colgar"),
 ];

@@ -228,6 +228,48 @@ pub enum CallSignal {
         /// User-facing reason when it failed.
         error: Option<String>,
     },
+    /// The peer changed its video (`<video state>` signalling, handled by
+    /// the library; this is what it reported).
+    PeerVideo {
+        /// Call id.
+        call_id: String,
+        /// What changed.
+        change: PeerVideo,
+    },
+    /// Receiver feedback about the video we send (RTCP PLI / FIR, loss,
+    /// relay back-pressure). Only sent when it carries something.
+    VideoFeedback {
+        /// Call id.
+        call_id: String,
+        /// The peer asked for a keyframe (PLI or FIR).
+        keyframe: bool,
+        /// Worst `fraction_lost` (0..=255) of the receiver reports that
+        /// cover our video, when there was one.
+        loss: Option<u8>,
+        /// Encoded frames the relay send path discarded.
+        dropped: u32,
+    },
+}
+
+/// The peer's side of the video in a 1:1 call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerVideo {
+    /// Its camera is on (video enabled, or our upgrade request accepted).
+    On,
+    /// It stopped its camera (its direction only; the call stays video).
+    Off,
+    /// It paused its camera.
+    Paused,
+    /// It asks to switch the call to video ([`super::WaClient::accept_call_video`]).
+    UpgradeRequested,
+    /// It withdrew its own upgrade request before we answered.
+    UpgradeWithdrawn,
+    /// It refused (or let time out) our request to switch to video. The
+    /// library has already released our camera.
+    UpgradeRefused,
+    /// The call went back to voice (peer downgrade, cancel or error). The
+    /// library has already released our video.
+    Downgraded,
 }
 
 impl CallSignal {
@@ -241,7 +283,9 @@ impl CallSignal {
             | CallSignal::PeerRejected { call_id, .. }
             | CallSignal::PeerEnded { call_id }
             | CallSignal::Connected { call_id }
-            | CallSignal::MediaEnded { call_id, .. } => call_id,
+            | CallSignal::MediaEnded { call_id, .. }
+            | CallSignal::PeerVideo { call_id, .. }
+            | CallSignal::VideoFeedback { call_id, .. } => call_id,
         }
     }
 }
@@ -260,6 +304,16 @@ impl fmt::Debug for CallSignal {
             CallSignal::MediaEnded { error, .. } => {
                 write!(f, "MediaEnded(failed={})", error.is_some())
             }
+            CallSignal::PeerVideo { change, .. } => write!(f, "PeerVideo({change:?})"),
+            CallSignal::VideoFeedback {
+                keyframe,
+                loss,
+                dropped,
+                ..
+            } => write!(
+                f,
+                "VideoFeedback(keyframe={keyframe}, loss={loss:?}, dropped={dropped})"
+            ),
         }
     }
 }
@@ -287,6 +341,93 @@ impl CallAudio {
 impl fmt::Debug for CallAudio {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("CallAudio")
+    }
+}
+
+/// Frames per second of the video we send. The library stamps every
+/// access unit with a fixed RTP step (`90 000 / fps`), so the encoder emits
+/// exactly this many per second whatever the camera delivers. 20 fps is
+/// WhatsApp's own top rate for 1:1 video.
+pub const VIDEO_FPS: u32 = 20;
+/// Encoded access units waiting for the library (it reads them at once;
+/// more would only add latency).
+pub const VIDEO_SOURCE_QUEUE: usize = 4;
+/// Received access units waiting for the decoder.
+pub const VIDEO_SINK_QUEUE: usize = 8;
+
+/// One received H.264 access unit (Annex-B, start codes included).
+#[derive(Clone, PartialEq, Eq)]
+pub struct PeerFrame {
+    /// The access unit.
+    pub data: Vec<u8>,
+    /// It carries an IDR / SPS / PPS: a decoder can (re)start here.
+    pub keyframe: bool,
+    /// Peer device orientation in 90° steps (0..=3).
+    pub orientation: u8,
+}
+
+impl fmt::Debug for PeerFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "PeerFrame({} bytes, key={}, rot={})",
+            self.data.len(),
+            self.keyframe,
+            self.orientation
+        )
+    }
+}
+
+/// Does this Annex-B access unit hold an IDR slice (NAL type 5)?
+pub fn has_idr(au: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 3 < au.len() {
+        if au[i] == 0 && au[i + 1] == 0 && au[i + 2] == 1 {
+            if au[i + 3] & 0x1f == 5 {
+                return true;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// The video ends of a call: encoded access units to send (H.264
+/// Constrained Baseline, Annex-B, one per item, [`VIDEO_FPS`] per second)
+/// and received ones. A closed source does not end the call.
+pub struct CallVideo {
+    /// Access units to send.
+    pub source: async_channel::Receiver<Vec<u8>>,
+    /// Access units received.
+    pub sink: async_channel::Sender<PeerFrame>,
+}
+
+impl CallVideo {
+    /// Bounded channel pairs: (video ends for the client, the app's
+    /// sending half of the source, the app's receiving half of the sink).
+    pub fn channels() -> (
+        Self,
+        async_channel::Sender<Vec<u8>>,
+        async_channel::Receiver<PeerFrame>,
+    ) {
+        let (au_tx, au_rx) = async_channel::bounded(VIDEO_SOURCE_QUEUE);
+        let (peer_tx, peer_rx) = async_channel::bounded(VIDEO_SINK_QUEUE);
+        (
+            Self {
+                source: au_rx,
+                sink: peer_tx,
+            },
+            au_tx,
+            peer_rx,
+        )
+    }
+}
+
+impl fmt::Debug for CallVideo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CallVideo")
     }
 }
 
@@ -425,10 +566,95 @@ pub fn log_from_stub(stub: wa::web_message_info::StubType) -> Option<CallLog> {
     })
 }
 
+// ------------------------------------------------------------ video mapping
+
+/// What a peer `<video state>` means for the app. `None` for states that
+/// change nothing visible (an unknown value, a peer without video).
+/// `token`: the library resolved simultaneous requests (no token) or the
+/// request can be accepted with it.
+pub fn peer_video_change(state: VideoState, has_token: bool) -> Option<PeerVideo> {
+    Some(match state {
+        VideoState::Enabled | VideoState::UpgradeAccept => PeerVideo::On,
+        // Both asked at once: the library already switched both to video.
+        VideoState::UpgradeRequest | VideoState::UpgradeRequestV2 if !has_token => PeerVideo::On,
+        VideoState::UpgradeRequest | VideoState::UpgradeRequestV2 => PeerVideo::UpgradeRequested,
+        VideoState::Stopped => PeerVideo::Off,
+        VideoState::Paused => PeerVideo::Paused,
+        VideoState::UpgradeReject | VideoState::UpgradeRejectByTimeout => PeerVideo::UpgradeRefused,
+        VideoState::UpgradeCancel | VideoState::UpgradeCancelByTimeout => {
+            PeerVideo::UpgradeWithdrawn
+        }
+        VideoState::Disabled | VideoState::Error => PeerVideo::Downgraded,
+        VideoState::UnknownPeer | VideoState::Unknown(_) => return None,
+    })
+}
+
+/// RTCP payload-specific feedback (RFC 4585).
+const RTCP_PSFB: u8 = 206;
+
+/// Summarises one `CallEvent::RtcpReceived` for the video we send:
+/// `(keyframe requested, worst loss)`. `reports_video`: the packet
+/// references our video SSRC (the library checks it).
+pub fn video_feedback(
+    reports_video: bool,
+    feedback: &[(u8, u8)],
+    fraction_lost: &[u8],
+) -> (bool, Option<u8>) {
+    if !reports_video {
+        return (false, None);
+    }
+    // PLI is PSFB fmt 1, FIR is PSFB fmt 4.
+    let keyframe = feedback
+        .iter()
+        .any(|&(pt, fmt)| pt == RTCP_PSFB && (fmt == 1 || fmt == 4));
+    (keyframe, fraction_lost.iter().copied().max())
+}
+
+/// The library's view of our video source: the app's access units at a
+/// fixed [`VIDEO_FPS`] cadence.
+struct Source(async_channel::Receiver<Vec<u8>>);
+
+impl whatsapp_rust::voip::VideoSource for Source {
+    fn frames(&self) -> async_channel::Receiver<Vec<u8>> {
+        self.0.clone()
+    }
+
+    fn rtp_timestamp_stride(&self) -> u32 {
+        90_000 / VIDEO_FPS
+    }
+}
+
+/// The library's source and sink for `video`: received frames are
+/// converted to [`PeerFrame`]s by a task that ends with the library's
+/// sender (call over, video stopped or replaced).
+fn video_ends(
+    video: CallVideo,
+) -> (
+    Source,
+    async_channel::Sender<whatsapp_rust::voip::VideoFrame>,
+) {
+    let (tx, rx) = async_channel::bounded::<whatsapp_rust::voip::VideoFrame>(VIDEO_SINK_QUEUE);
+    let sink = video.sink;
+    tokio::spawn(async move {
+        while let Ok(f) = rx.recv().await {
+            let frame = PeerFrame {
+                keyframe: f.keyframe,
+                orientation: f.orientation & 3,
+                data: f.data,
+            };
+            // Loss tolerant: a decoder that falls behind sheds frames.
+            if let Err(async_channel::TrySendError::Closed(_)) = sink.try_send(frame) {
+                break;
+            }
+        }
+    });
+    (Source(video.source), tx)
+}
+
 // ------------------------------------------------------------- live glue
 
 use whatsapp_rust::Client;
-use whatsapp_rust::voip::{CallEvent, CallHandle};
+use whatsapp_rust::voip::{CallEvent, CallHandle, VideoState, VideoUpgradeToken};
 
 use super::Event;
 use crate::error::{Error, Result};
@@ -440,6 +666,9 @@ pub(super) struct CallBook {
     ringing: Mutex<Vec<IncomingCall>>,
     /// Calls with media (answered here, or placed from here).
     active: Arc<Mutex<HashMap<String, Arc<CallHandle>>>>,
+    /// The peer's pending request to switch a call to video (the library
+    /// binds the answer to it).
+    upgrades: Arc<Mutex<HashMap<String, VideoUpgradeToken>>>,
     tx: tokio::sync::mpsc::UnboundedSender<Event>,
 }
 
@@ -448,6 +677,7 @@ impl CallBook {
         Self {
             ringing: Mutex::new(Vec::new()),
             active: Arc::new(Mutex::new(HashMap::new())),
+            upgrades: Arc::new(Mutex::new(HashMap::new())),
             tx,
         }
     }
@@ -508,12 +738,16 @@ impl CallBook {
         client: &Client,
         call_id: &str,
         audio: CallAudio,
+        video: Option<CallVideo>,
     ) -> Result<()> {
         let offer = self.take_ringing(call_id)?;
-        let handle = client
-            .voip()
-            .accept(&offer)
-            .audio(audio.mic, audio.speaker)
+        let voip = client.voip();
+        let mut answer = voip.accept(&offer).audio(audio.mic, audio.speaker);
+        if let Some(v) = video {
+            let (src, sink) = video_ends(v);
+            answer = answer.video(src, sink);
+        }
+        let handle = answer
             .start()
             .await
             .map_err(|e| Error::Protocol(format!("could not answer: {e}")))?;
@@ -521,17 +755,21 @@ impl CallBook {
         Ok(())
     }
 
-    /// Places a 1:1 voice call; returns its call id.
+    /// Places a 1:1 call (video when `video` is given); returns its call id.
     pub(super) async fn start(
         &self,
         client: &Client,
         peer: &whatsapp_rust::Jid,
         audio: CallAudio,
+        video: Option<CallVideo>,
     ) -> Result<String> {
-        let handle = client
-            .voip()
-            .call(peer)
-            .audio(audio.mic, audio.speaker)
+        let voip = client.voip();
+        let mut call = voip.call(peer).audio(audio.mic, audio.speaker);
+        if let Some(v) = video {
+            let (src, sink) = video_ends(v);
+            call = call.video(src, sink);
+        }
+        let handle = call
             .start()
             .await
             .map_err(|e| Error::Protocol(format!("could not call: {e}")))?;
@@ -570,6 +808,68 @@ impl CallBook {
         }
     }
 
+    fn handle(&self, call_id: &str) -> Result<Arc<CallHandle>> {
+        self.active
+            .lock()
+            .ok()
+            .and_then(|a| a.get(call_id).cloned())
+            .ok_or_else(|| Error::Protocol("the call is over".into()))
+    }
+
+    /// Asks the peer to switch the call to video (`<video state=11>`); our
+    /// video flows once it accepts (`PeerVideo::On`).
+    pub(super) async fn start_video(&self, call_id: &str, video: CallVideo) -> Result<()> {
+        let h = self.handle(call_id)?;
+        let (src, sink) = video_ends(video);
+        h.start_video(src, sink)
+            .await
+            .map_err(|e| Error::Protocol(format!("could not start video: {e}")))
+    }
+
+    /// Accepts the peer's pending request to switch to video.
+    pub(super) async fn accept_video(&self, call_id: &str, video: CallVideo) -> Result<()> {
+        let h = self.handle(call_id)?;
+        let token = self
+            .upgrades
+            .lock()
+            .ok()
+            .and_then(|mut u| u.remove(call_id))
+            .ok_or_else(|| Error::Protocol("the video request expired".into()))?;
+        let (src, sink) = video_ends(video);
+        h.accept_video(token, src, sink)
+            .await
+            .map_err(|e| Error::Protocol(format!("could not switch to video: {e}")))
+    }
+
+    /// Back to voice: stops our video and releases the library's ends.
+    pub(super) async fn stop_video(&self, call_id: &str) -> Result<()> {
+        if let Ok(mut u) = self.upgrades.lock() {
+            u.remove(call_id);
+        }
+        let h = self.handle(call_id)?;
+        h.stop_video()
+            .await
+            .map_err(|e| Error::Protocol(format!("could not stop video: {e}")))
+    }
+
+    /// Marks our video as a screen share. whatsapp-rust 0.7 only signals
+    /// this in group calls (`<screen_share>` needs a group roster); in a
+    /// 1:1 call it refuses before sending anything and the shared screen
+    /// simply travels as our video, which is what this falls back to.
+    pub(super) async fn set_screen_share(&self, call_id: &str, on: bool) {
+        let Ok(h) = self.handle(call_id) else {
+            return;
+        };
+        let res = if on {
+            h.start_screen_share(None).await
+        } else {
+            h.stop_screen_share().await
+        };
+        if let Err(e) = res {
+            tracing::debug!("screen share marker not sent: {e}");
+        }
+    }
+
     /// Watches a call's engine events until it ends.
     fn track(&self, call_id: String, handle: CallHandle, connected: bool) {
         let handle = Arc::new(handle);
@@ -584,11 +884,55 @@ impl CallBook {
         }
         let events = handle.events();
         let active = self.active.clone();
+        let upgrades = self.upgrades.clone();
         tokio::spawn(async move {
             let mut error = None;
             loop {
                 tokio::select! {
                     ev = events.recv() => match ev {
+                        Ok(CallEvent::VideoStateChanged { state, upgrade_token, .. }) => {
+                            if let Ok(mut u) = upgrades.lock() {
+                                match upgrade_token {
+                                    Some(t) => {
+                                        u.insert(call_id.clone(), t);
+                                    }
+                                    None => {
+                                        u.remove(&call_id);
+                                    }
+                                }
+                            }
+                            if let Some(change) = peer_video_change(state, upgrade_token.is_some()) {
+                                let _ = tx.send(Event::Call(CallSignal::PeerVideo {
+                                    call_id: call_id.clone(),
+                                    change,
+                                }));
+                            }
+                        }
+                        Ok(CallEvent::RtcpReceived { reports_video, feedback, report_blocks, .. }) => {
+                            let fb: Vec<(u8, u8)> =
+                                feedback.iter().map(|f| (f.packet_type, f.fmt)).collect();
+                            let lost: Vec<u8> =
+                                report_blocks.iter().map(|b| b.fraction_lost).collect();
+                            let (keyframe, loss) = video_feedback(reports_video, &fb, &lost);
+                            if keyframe || loss.is_some() {
+                                let _ = tx.send(Event::Call(CallSignal::VideoFeedback {
+                                    call_id: call_id.clone(),
+                                    keyframe,
+                                    loss,
+                                    dropped: 0,
+                                }));
+                            }
+                        }
+                        Ok(CallEvent::OutboundMediaDropped { video_access_units, .. })
+                            if video_access_units > 0 =>
+                        {
+                            let _ = tx.send(Event::Call(CallSignal::VideoFeedback {
+                                call_id: call_id.clone(),
+                                keyframe: false,
+                                loss: None,
+                                dropped: video_access_units,
+                            }));
+                        }
                         Ok(CallEvent::RelayAllocated) => {
                             let _ = tx.send(Event::Call(CallSignal::Connected {
                                 call_id: call_id.clone(),
@@ -614,6 +958,9 @@ impl CallBook {
             }
             if let Ok(mut a) = active.lock() {
                 a.remove(&call_id);
+            }
+            if let Ok(mut u) = upgrades.lock() {
+                u.remove(&call_id);
             }
             let _ = tx.send(Event::Call(CallSignal::MediaEnded { call_id, error }));
         });
@@ -820,6 +1167,73 @@ mod tests {
             .detail(true),
             "Answered on another device"
         );
+    }
+
+    #[test]
+    fn peer_video_states_map() {
+        use VideoState as S;
+        assert_eq!(peer_video_change(S::Enabled, false), Some(PeerVideo::On));
+        assert_eq!(
+            peer_video_change(S::UpgradeAccept, false),
+            Some(PeerVideo::On)
+        );
+        assert_eq!(
+            peer_video_change(S::UpgradeRequestV2, true),
+            Some(PeerVideo::UpgradeRequested)
+        );
+        // Simultaneous requests: the library already switched both sides.
+        assert_eq!(
+            peer_video_change(S::UpgradeRequestV2, false),
+            Some(PeerVideo::On)
+        );
+        assert_eq!(peer_video_change(S::Stopped, false), Some(PeerVideo::Off));
+        assert_eq!(peer_video_change(S::Paused, false), Some(PeerVideo::Paused));
+        assert_eq!(
+            peer_video_change(S::UpgradeRejectByTimeout, false),
+            Some(PeerVideo::UpgradeRefused)
+        );
+        assert_eq!(
+            peer_video_change(S::UpgradeCancel, false),
+            Some(PeerVideo::UpgradeWithdrawn)
+        );
+        assert_eq!(
+            peer_video_change(S::Disabled, false),
+            Some(PeerVideo::Downgraded)
+        );
+        assert_eq!(peer_video_change(S::Unknown(42), false), None);
+    }
+
+    #[test]
+    fn rtcp_feedback_asks_for_keyframes_only_for_our_video() {
+        // PLI (206/1) and FIR (206/4) ask for a keyframe; NACK (205/1) does not.
+        assert_eq!(video_feedback(true, &[(206, 1)], &[]), (true, None));
+        assert_eq!(
+            video_feedback(true, &[(206, 4)], &[3, 40]),
+            (true, Some(40))
+        );
+        assert_eq!(video_feedback(true, &[(205, 1)], &[]), (false, None));
+        // Reports about other streams are not ours to act on.
+        assert_eq!(video_feedback(false, &[(206, 1)], &[200]), (false, None));
+    }
+
+    #[test]
+    fn call_video_channels_are_bounded() {
+        let (video, au_tx, _peer_rx) = CallVideo::channels();
+        for _ in 0..VIDEO_SOURCE_QUEUE {
+            au_tx.try_send(vec![0]).unwrap();
+        }
+        assert!(au_tx.try_send(vec![0]).is_err());
+        for _ in 0..VIDEO_SINK_QUEUE {
+            video
+                .sink
+                .try_send(PeerFrame {
+                    data: vec![],
+                    keyframe: false,
+                    orientation: 0,
+                })
+                .unwrap();
+        }
+        assert!(video.sink.is_full());
     }
 
     #[test]

@@ -710,6 +710,21 @@ impl ChatList {
         self.marked_unread.remove(chat)
     }
 
+    /// Messages were read on another device (our phone): the badge drops
+    /// to what is still unread after them (`remaining`, counted in the
+    /// cache) and never grows; at zero a hand-made "unread" mark goes too.
+    /// Returns the new count when it changed (to persist it).
+    pub fn read_elsewhere(&mut self, chat: &str, remaining: u32) -> Option<u32> {
+        let e = self.get_mut(chat)?;
+        let before = e.meta.unread;
+        let after = before.min(remaining);
+        e.meta.unread = after;
+        if after == 0 {
+            self.marked_unread.remove(chat);
+        }
+        (after != before).then_some(after)
+    }
+
     /// Sets the badge (restoring it after a failed sync).
     pub fn set_unread(&mut self, chat: &str, unread: u32) {
         if let Some(e) = self.get_mut(chat) {
@@ -1521,6 +1536,26 @@ mod tests {
         l.apply_flag("muted@s.whatsapp.net", ChatFlag::Muted(200));
         assert_eq!(l.unread_chats(100), 1);
         assert_eq!(l.unread_chats(200), 2);
+    }
+
+    #[test]
+    fn read_elsewhere_lowers_the_badge_and_never_raises_it() {
+        let mut l = list();
+        l.apply_messages(&[m("a", "1", 30, false)], None, true, None);
+        l.set_unread("a", 4);
+        // Read on the phone up to a message with one newer after it.
+        assert_eq!(l.read_elsewhere("a", 1), Some(1));
+        assert_eq!(l.get("a").unwrap().meta.unread, 1);
+        // An older read point (more newer messages) does not add any back.
+        assert_eq!(l.read_elsewhere("a", 3), None);
+        assert_eq!(l.get("a").unwrap().meta.unread, 1);
+        assert_eq!(l.read_elsewhere("a", 0), Some(0));
+        assert_eq!(l.read_elsewhere("a", 0), None, "nothing to change");
+        // A hand-made unread mark goes once everything was read there.
+        l.mark_unread("a");
+        assert_eq!(l.read_elsewhere("a", 0), Some(0));
+        assert!(!l.mark_read("a"), "the manual mark is gone");
+        assert_eq!(l.read_elsewhere("unknown", 0), None);
     }
 
     #[test]

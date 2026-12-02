@@ -7,11 +7,15 @@
 //! seconds so the tests control it.
 
 pub mod audio;
+pub mod helper;
+pub mod video;
 
 use crate::i18n::{tr, trf};
 use std::collections::VecDeque;
 
-use crate::net::{CallLog, CallOutcome, CallSignal, ChatId, IncomingCallInfo, is_group_jid};
+use crate::net::{
+    CallLog, CallOutcome, CallSignal, ChatId, IncomingCallInfo, PeerVideo, is_group_jid,
+};
 
 /// An outgoing call that nobody answers is cancelled after this long, like
 /// the official client.
@@ -36,6 +40,67 @@ pub enum Phase {
     Active(i64),
 }
 
+/// The peer's video as we last heard of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remote {
+    /// No picture yet.
+    Waiting,
+    /// Its camera is on.
+    On,
+    /// Its camera is off or paused.
+    Off,
+}
+
+/// What our encoder is fed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The camera.
+    Camera,
+    /// Camera off: black frames keep the stream (and the peer's decoder)
+    /// alive instead of freezing the last picture.
+    Black,
+    /// The shared screen.
+    Screen,
+}
+
+/// The video side of a call (present while the call is a video call).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Video {
+    /// Our camera is on.
+    pub camera: bool,
+    /// We share the screen (it replaces the camera).
+    pub sharing: bool,
+    /// The peer's video.
+    pub remote: Remote,
+    /// We asked the peer to switch to video and wait for its answer.
+    pub requested: bool,
+    /// Quality ladder.
+    pub adapt: video::Adapter,
+}
+
+impl Video {
+    fn new(requested: bool) -> Self {
+        Self {
+            camera: true,
+            sharing: false,
+            remote: Remote::Waiting,
+            requested,
+            adapt: video::Adapter::default(),
+        }
+    }
+
+    /// What the encoder should be fed.
+    pub fn source(&self) -> Source {
+        if self.sharing {
+            Source::Screen
+        } else if self.camera {
+            Source::Camera
+        } else {
+            Source::Black
+        }
+    }
+}
+
 /// The call shown in the call panel (at most one at a time).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
@@ -57,6 +122,10 @@ pub struct Call {
     pub muted: bool,
     /// When the current phase started (Unix seconds).
     pub since: i64,
+    /// Video media (a video call, or a voice call switched to video).
+    pub vid: Option<Video>,
+    /// The peer asks to switch this voice call to video.
+    pub peer_asks_video: bool,
 }
 
 impl Call {
@@ -79,11 +148,15 @@ impl Call {
         }
     }
 
-    /// Can this device answer it? Group calls and video media are not
-    /// implemented: those are answered on the phone (a video call can still
-    /// be answered as voice only).
+    /// Can this device answer it? Group calls are not implemented: those
+    /// are answered on the phone.
     pub fn can_answer(&self) -> bool {
         !self.group
+    }
+
+    /// Is this a video call right now (video media up or being set up)?
+    pub fn is_video(&self) -> bool {
+        self.vid.is_some()
     }
 }
 
@@ -96,14 +169,47 @@ pub enum Effect {
     StopRing,
     /// Send the decline for this call.
     Reject(String),
-    /// Answer this call (open the audio devices first).
-    Accept(String),
-    /// Place a call to this chat (open the audio devices first).
-    Start(ChatId),
+    /// Answer this call (open the audio devices, and the video helper
+    /// when `video`, first).
+    Accept {
+        /// Call id.
+        id: String,
+        /// Answer with video.
+        video: bool,
+    },
+    /// Place a call to this chat (open the audio devices, and the video
+    /// helper when `video`, first).
+    Start {
+        /// Chat.
+        chat: ChatId,
+        /// A video call.
+        video: bool,
+    },
     /// Hang up / cancel this call.
     End(String),
     /// Close the audio devices.
     CloseAudio,
+    /// Open the video helper and ask the peer to switch to video.
+    RequestVideo(String),
+    /// Open the video helper and accept the peer's switch to video.
+    AcceptVideo(String),
+    /// Switch back to voice: tell the library, then close the helper.
+    StopVideo(String),
+    /// Close the video helper (the library already released the video).
+    CloseVideo,
+    /// Feed the encoder from this source.
+    SetSource(Source),
+    /// Mark (or unmark) our video as a screen share.
+    Share {
+        /// Call id.
+        id: String,
+        /// Sharing.
+        on: bool,
+    },
+    /// The peer needs a keyframe.
+    Keyframe,
+    /// Encode at this ladder rung ([`video::LEVELS`]).
+    Quality(u8),
     /// Write a call bubble into a chat.
     Log(LogEntry),
     /// Tell the user something.
@@ -179,6 +285,9 @@ impl Calls {
             out.push(Effect::StopRing);
         } else {
             out.push(Effect::CloseAudio);
+        }
+        if call.vid.is_some() {
+            out.push(Effect::CloseVideo);
         }
         let Some(id) = call.call_id.clone() else {
             return;
@@ -265,6 +374,8 @@ impl Calls {
                     phase: Phase::Incoming,
                     muted: false,
                     since: now,
+                    vid: None,
+                    peer_asks_video: false,
                 });
                 out.push(Effect::Ring);
             }
@@ -344,8 +455,81 @@ impl Calls {
                     self.finish(outcome, now, &mut out);
                 }
             }
+            CallSignal::PeerVideo { call_id, change } => {
+                if self.is_current(&call_id) {
+                    self.peer_video(change, &mut out);
+                }
+            }
+            CallSignal::VideoFeedback {
+                call_id,
+                keyframe,
+                loss,
+                dropped,
+            } => {
+                if self.is_current(&call_id)
+                    && let Some(v) = self.current.as_mut().and_then(|c| c.vid.as_mut())
+                {
+                    if keyframe {
+                        out.push(Effect::Keyframe);
+                    }
+                    let now_ms = u64::try_from(now).unwrap_or(0) * 1000;
+                    if let Some(level) = v.adapt.feedback(loss, dropped, now_ms) {
+                        out.push(Effect::Quality(level));
+                    }
+                }
+            }
         }
         out
+    }
+
+    fn peer_video(&mut self, change: PeerVideo, out: &mut Vec<Effect>) {
+        let Some(c) = self.current.as_mut() else {
+            return;
+        };
+        match change {
+            PeerVideo::On => {
+                if let Some(v) = c.vid.as_mut() {
+                    v.requested = false;
+                    v.remote = Remote::On;
+                }
+            }
+            PeerVideo::Off | PeerVideo::Paused => {
+                if let Some(v) = c.vid.as_mut() {
+                    v.remote = Remote::Off;
+                }
+            }
+            PeerVideo::UpgradeRequested => {
+                if c.vid.is_none() && matches!(c.phase, Phase::Active(_) | Phase::Connecting) {
+                    c.peer_asks_video = true;
+                }
+            }
+            PeerVideo::UpgradeWithdrawn => c.peer_asks_video = false,
+            PeerVideo::UpgradeRefused => {
+                if c.vid.as_ref().is_some_and(|v| v.requested) {
+                    c.vid = None;
+                    out.push(Effect::CloseVideo);
+                    out.push(Effect::Toast(
+                        tr("The video call request was not accepted.").into(),
+                    ));
+                }
+            }
+            PeerVideo::Downgraded => {
+                c.peer_asks_video = false;
+                if c.vid.take().is_some() {
+                    out.push(Effect::CloseVideo);
+                    out.push(Effect::Toast(tr("Switched to a voice call.").into()));
+                }
+            }
+        }
+    }
+
+    /// A picture of the peer arrived (its camera is evidently on).
+    pub fn remote_frame(&mut self) {
+        if let Some(v) = self.current.as_mut().and_then(|c| c.vid.as_mut())
+            && v.remote == Remote::Waiting
+        {
+            v.remote = Remote::On;
+        }
     }
 
     /// The user declined the ringing call.
@@ -364,8 +548,20 @@ impl Calls {
         out
     }
 
-    /// The user answered the ringing call.
+    /// The user answered the ringing call with voice only.
     pub fn accept(&mut self, now: i64) -> Vec<Effect> {
+        self.answer(false, now)
+    }
+
+    /// The user answered a ringing video call with video.
+    pub fn accept_video(&mut self, now: i64) -> Vec<Effect> {
+        if !self.current.as_ref().is_some_and(|c| c.video) {
+            return Vec::new();
+        }
+        self.answer(true, now)
+    }
+
+    fn answer(&mut self, video: bool, now: i64) -> Vec<Effect> {
         let mut out = Vec::new();
         let Some(c) = self
             .current
@@ -379,13 +575,25 @@ impl Calls {
         };
         c.phase = Phase::Connecting;
         c.since = now;
+        if video {
+            c.vid = Some(Video::new(false));
+        }
         out.push(Effect::StopRing);
-        out.push(Effect::Accept(id));
+        out.push(Effect::Accept { id, video });
         out
     }
 
     /// The user starts a voice call from a chat.
     pub fn start(&mut self, chat: &str, now: i64) -> Vec<Effect> {
+        self.place(chat, false, now)
+    }
+
+    /// The user starts a video call from a chat.
+    pub fn start_video(&mut self, chat: &str, now: i64) -> Vec<Effect> {
+        self.place(chat, true, now)
+    }
+
+    fn place(&mut self, chat: &str, video: bool, now: i64) -> Vec<Effect> {
         if self.busy() {
             return vec![Effect::Toast(tr("You're already in a call.").into())];
         }
@@ -399,13 +607,18 @@ impl Calls {
             chat: chat.to_string(),
             peer: chat.to_string(),
             incoming: false,
-            video: false,
+            video,
             group: false,
             phase: Phase::Calling,
             muted: false,
             since: now,
+            vid: video.then(|| Video::new(false)),
+            peer_asks_video: false,
         });
-        vec![Effect::Start(chat.to_string())]
+        vec![Effect::Start {
+            chat: chat.to_string(),
+            video,
+        }]
     }
 
     /// The call was placed (`Ok(call id)`) or could not be.
@@ -426,7 +639,9 @@ impl Calls {
             // Hung up while it was being placed: cancel it at once.
             Ok(id) => out.push(Effect::End(id)),
             Err(e) if placing => {
-                self.current = None;
+                if self.current.take().is_some_and(|c| c.vid.is_some()) {
+                    out.push(Effect::CloseVideo);
+                }
                 out.push(Effect::CloseAudio);
                 out.push(Effect::Toast(trf(
                     tr("Couldn't start the call: {error}"),
@@ -464,6 +679,130 @@ impl Calls {
         let c = self.current.as_mut()?;
         c.muted = !c.muted;
         Some((c.call_id.clone()?, c.muted))
+    }
+
+    fn talking_id(&self) -> Option<String> {
+        self.current
+            .as_ref()
+            .filter(|c| matches!(c.phase, Phase::Active(_) | Phase::Connecting))
+            .and_then(|c| c.call_id.clone())
+    }
+
+    /// Camera on / off (off sends black frames; a screen share keeps going).
+    pub fn toggle_camera(&mut self) -> Vec<Effect> {
+        let Some(v) = self.current.as_mut().and_then(|c| c.vid.as_mut()) else {
+            return Vec::new();
+        };
+        v.camera = !v.camera;
+        if v.sharing {
+            return Vec::new();
+        }
+        vec![Effect::SetSource(v.source())]
+    }
+
+    /// Starts or stops sharing the screen (the camera comes back after).
+    pub fn toggle_share(&mut self) -> Vec<Effect> {
+        let Some(id) = self.talking_id() else {
+            return Vec::new();
+        };
+        let Some(v) = self.current.as_mut().and_then(|c| c.vid.as_mut()) else {
+            return Vec::new();
+        };
+        v.sharing = !v.sharing;
+        vec![
+            Effect::SetSource(v.source()),
+            Effect::Share { id, on: v.sharing },
+        ]
+    }
+
+    /// The screen capture ended by itself (picker cancelled, the
+    /// compositor stopped it, capture failed): back to the camera.
+    pub fn share_ended(&mut self) -> Vec<Effect> {
+        let id = self.current.as_ref().and_then(|c| c.call_id.clone());
+        let Some(v) = self
+            .current
+            .as_mut()
+            .and_then(|c| c.vid.as_mut())
+            .filter(|v| v.sharing)
+        else {
+            return Vec::new();
+        };
+        v.sharing = false;
+        let mut out = vec![Effect::SetSource(v.source())];
+        if let Some(id) = id {
+            out.push(Effect::Share { id, on: false });
+        }
+        out
+    }
+
+    /// The camera could not be opened: keep the call, send black.
+    pub fn camera_failed(&mut self) {
+        if let Some(v) = self.current.as_mut().and_then(|c| c.vid.as_mut()) {
+            v.camera = false;
+        }
+    }
+
+    /// Back to a voice call.
+    pub fn switch_to_voice(&mut self) -> Vec<Effect> {
+        let Some(id) = self.talking_id() else {
+            return Vec::new();
+        };
+        match self.current.as_mut().and_then(|c| c.vid.take()) {
+            Some(_) => vec![Effect::StopVideo(id)],
+            None => Vec::new(),
+        }
+    }
+
+    /// Asks the peer to switch this voice call to video.
+    pub fn switch_to_video(&mut self) -> Vec<Effect> {
+        let Some(id) = self.talking_id() else {
+            return Vec::new();
+        };
+        let Some(c) = self
+            .current
+            .as_mut()
+            .filter(|c| c.vid.is_none() && !c.group)
+        else {
+            return Vec::new();
+        };
+        if c.peer_asks_video {
+            return self.accept_upgrade();
+        }
+        c.video = true;
+        c.vid = Some(Video::new(true));
+        vec![Effect::RequestVideo(id)]
+    }
+
+    /// Accepts the peer's request to switch to video.
+    pub fn accept_upgrade(&mut self) -> Vec<Effect> {
+        let Some(id) = self.talking_id() else {
+            return Vec::new();
+        };
+        let Some(c) = self.current.as_mut().filter(|c| c.peer_asks_video) else {
+            return Vec::new();
+        };
+        c.peer_asks_video = false;
+        c.video = true;
+        let mut v = Video::new(false);
+        v.remote = Remote::On;
+        c.vid = Some(v);
+        vec![Effect::AcceptVideo(id)]
+    }
+
+    /// Ignores the peer's request (it times out on its side: the library
+    /// has no "refuse" for a peer's request).
+    pub fn decline_upgrade(&mut self) {
+        if let Some(c) = self.current.as_mut() {
+            c.peer_asks_video = false;
+        }
+    }
+
+    /// Asking for / accepting video failed: back to voice.
+    pub fn video_failed(&mut self, error: String) -> Vec<Effect> {
+        match self.current.as_mut().and_then(|c| c.vid.take()) {
+            Some(_) => vec![Effect::CloseVideo, Effect::Toast(error)],
+            None => Vec::new(),
+        }
     }
 
     /// Once a second while a call is up: gives up on unanswered calls.
@@ -614,7 +953,16 @@ mod tests {
         let mut c = Calls::default();
         c.on_signal(ring("A", false), 100);
         let fx = c.accept(101);
-        assert_eq!(fx, vec![Effect::StopRing, Effect::Accept("A".into())]);
+        assert_eq!(
+            fx,
+            vec![
+                Effect::StopRing,
+                Effect::Accept {
+                    id: "A".into(),
+                    video: false
+                }
+            ]
+        );
         c.on_signal(
             CallSignal::Connected {
                 call_id: "A".into(),
@@ -672,7 +1020,13 @@ mod tests {
     #[test]
     fn outgoing_call_flow() {
         let mut c = Calls::default();
-        assert_eq!(c.start(BOB, 0), vec![Effect::Start(BOB.into())]);
+        assert_eq!(
+            c.start(BOB, 0),
+            vec![Effect::Start {
+                chat: BOB.into(),
+                video: false
+            }]
+        );
         assert_eq!(c.current.as_ref().unwrap().status(0), "Calling…");
         c.started(BOB, Ok("X".into()), 1);
         assert_eq!(c.current.as_ref().unwrap().phase, Phase::Ringing);
@@ -776,5 +1130,209 @@ mod tests {
         c.started(BOB, Ok("X".into()), 0);
         assert_eq!(c.toggle_mute(), Some(("X".into(), true)));
         assert_eq!(c.toggle_mute(), Some(("X".into(), false)));
+    }
+
+    fn peer_video(id: &str, change: PeerVideo) -> CallSignal {
+        CallSignal::PeerVideo {
+            call_id: id.into(),
+            change,
+        }
+    }
+
+    fn connected(c: &mut Calls, id: &str, t: i64) {
+        c.on_signal(CallSignal::Connected { call_id: id.into() }, t);
+    }
+
+    #[test]
+    fn video_call_out_starts_with_the_camera_and_closes_video_at_the_end() {
+        let mut c = Calls::default();
+        assert_eq!(
+            c.start_video(BOB, 0),
+            vec![Effect::Start {
+                chat: BOB.into(),
+                video: true
+            }]
+        );
+        let call = c.current.as_ref().unwrap();
+        assert!(call.video && call.is_video());
+        assert_eq!(call.vid.as_ref().unwrap().source(), Source::Camera);
+        c.started(BOB, Ok("V".into()), 1);
+        connected(&mut c, "V", 2);
+        // The first picture means the peer's camera is on.
+        assert_eq!(
+            c.current.as_ref().unwrap().vid.as_ref().unwrap().remote,
+            Remote::Waiting
+        );
+        c.remote_frame();
+        assert_eq!(
+            c.current.as_ref().unwrap().vid.as_ref().unwrap().remote,
+            Remote::On
+        );
+        c.on_signal(peer_video("V", PeerVideo::Off), 3);
+        assert_eq!(
+            c.current.as_ref().unwrap().vid.as_ref().unwrap().remote,
+            Remote::Off
+        );
+        let fx = c.hang_up(10);
+        assert!(fx.contains(&Effect::CloseVideo) && fx.contains(&Effect::CloseAudio));
+        assert!(logs(&fx)[0].log.video);
+    }
+
+    #[test]
+    fn a_failed_video_call_closes_the_helper() {
+        let mut c = Calls::default();
+        c.start_video(BOB, 0);
+        let fx = c.started(BOB, Err("offline".into()), 1);
+        assert!(fx.contains(&Effect::CloseVideo));
+        assert!(c.current.is_none());
+    }
+
+    #[test]
+    fn incoming_video_call_answers_with_or_without_video() {
+        let mut c = Calls::default();
+        c.on_signal(ring("A", true), 0);
+        let fx = c.accept_video(1);
+        assert!(fx.contains(&Effect::Accept {
+            id: "A".into(),
+            video: true
+        }));
+        assert!(c.current.as_ref().unwrap().is_video());
+
+        let mut c = Calls::default();
+        c.on_signal(ring("B", true), 0);
+        let fx = c.accept(1);
+        assert!(fx.contains(&Effect::Accept {
+            id: "B".into(),
+            video: false
+        }));
+        assert!(!c.current.as_ref().unwrap().is_video());
+        // A voice offer cannot be answered with video.
+        let mut c = Calls::default();
+        c.on_signal(ring("C", false), 0);
+        assert!(c.accept_video(1).is_empty());
+    }
+
+    #[test]
+    fn camera_toggle_sends_black_and_share_replaces_the_camera() {
+        let mut c = Calls::default();
+        c.on_signal(ring("A", true), 0);
+        c.accept_video(1);
+        connected(&mut c, "A", 2);
+        assert_eq!(c.toggle_camera(), vec![Effect::SetSource(Source::Black)]);
+        assert_eq!(
+            c.toggle_share(),
+            vec![
+                Effect::SetSource(Source::Screen),
+                Effect::Share {
+                    id: "A".into(),
+                    on: true
+                }
+            ]
+        );
+        // Camera changes while sharing only take effect after it.
+        assert!(c.toggle_camera().is_empty());
+        assert_eq!(
+            c.toggle_share(),
+            vec![
+                Effect::SetSource(Source::Camera),
+                Effect::Share {
+                    id: "A".into(),
+                    on: false
+                }
+            ]
+        );
+        // The compositor ending the capture restores the camera once.
+        c.toggle_share();
+        assert_eq!(c.share_ended()[0], Effect::SetSource(Source::Camera));
+        assert!(c.share_ended().is_empty());
+    }
+
+    #[test]
+    fn voice_call_upgrades_when_the_peer_accepts() {
+        let mut c = Calls::default();
+        c.start(BOB, 0);
+        c.started(BOB, Ok("X".into()), 0);
+        // Not while it still rings.
+        assert!(c.switch_to_video().is_empty());
+        connected(&mut c, "X", 1);
+        assert_eq!(c.switch_to_video(), vec![Effect::RequestVideo("X".into())]);
+        assert!(c.current.as_ref().unwrap().vid.as_ref().unwrap().requested);
+        c.on_signal(peer_video("X", PeerVideo::On), 2);
+        let v = c.current.as_ref().unwrap().vid.clone().unwrap();
+        assert!(!v.requested);
+        assert_eq!(v.remote, Remote::On);
+        // And back to voice.
+        assert_eq!(c.switch_to_voice(), vec![Effect::StopVideo("X".into())]);
+        assert!(!c.current.as_ref().unwrap().is_video());
+        assert!(c.switch_to_voice().is_empty());
+    }
+
+    #[test]
+    fn refused_upgrade_closes_video_and_says_so() {
+        let mut c = Calls::default();
+        c.start(BOB, 0);
+        c.started(BOB, Ok("X".into()), 0);
+        connected(&mut c, "X", 1);
+        c.switch_to_video();
+        let fx = c.on_signal(peer_video("X", PeerVideo::UpgradeRefused), 6);
+        assert_eq!(fx[0], Effect::CloseVideo);
+        assert!(matches!(fx[1], Effect::Toast(_)));
+        assert!(!c.current.as_ref().unwrap().is_video());
+    }
+
+    #[test]
+    fn peer_upgrade_request_is_asked_and_can_be_accepted_or_ignored() {
+        let mut c = Calls::default();
+        c.on_signal(ring("A", false), 0);
+        c.accept(1);
+        connected(&mut c, "A", 2);
+        c.on_signal(peer_video("A", PeerVideo::UpgradeRequested), 3);
+        assert!(c.current.as_ref().unwrap().peer_asks_video);
+        c.on_signal(peer_video("A", PeerVideo::UpgradeWithdrawn), 4);
+        assert!(!c.current.as_ref().unwrap().peer_asks_video);
+        c.on_signal(peer_video("A", PeerVideo::UpgradeRequested), 5);
+        c.decline_upgrade();
+        assert!(c.accept_upgrade().is_empty());
+        c.on_signal(peer_video("A", PeerVideo::UpgradeRequested), 6);
+        // Pressing "video" while the peer asks accepts its request.
+        assert_eq!(c.switch_to_video(), vec![Effect::AcceptVideo("A".into())]);
+        assert!(c.current.as_ref().unwrap().video);
+        // A downgrade from the peer ends our video too.
+        let fx = c.on_signal(peer_video("A", PeerVideo::Downgraded), 7);
+        assert_eq!(fx[0], Effect::CloseVideo);
+        assert!(!c.current.as_ref().unwrap().is_video());
+    }
+
+    #[test]
+    fn feedback_requests_keyframes_and_adapts_quality() {
+        let mut c = Calls::default();
+        let fb = |keyframe, loss, dropped| CallSignal::VideoFeedback {
+            call_id: "A".into(),
+            keyframe,
+            loss,
+            dropped,
+        };
+        // Ignored without video.
+        c.on_signal(ring("A", true), 0);
+        assert!(c.on_signal(fb(true, None, 0), 1).is_empty());
+        c.accept_video(1);
+        connected(&mut c, "A", 2);
+        assert_eq!(c.on_signal(fb(true, None, 0), 3), vec![Effect::Keyframe]);
+        assert_eq!(
+            c.on_signal(fb(false, Some(80), 0), 4),
+            vec![Effect::Quality(video::START_LEVEL - 1)]
+        );
+        assert!(c.on_signal(fb(false, Some(0), 0), 5).is_empty());
+    }
+
+    #[test]
+    fn video_failure_falls_back_to_voice() {
+        let mut c = Calls::default();
+        c.on_signal(ring("A", true), 0);
+        c.accept_video(1);
+        let fx = c.video_failed("no camera".into());
+        assert_eq!(fx[0], Effect::CloseVideo);
+        assert!(c.current.is_some() && !c.current.as_ref().unwrap().is_video());
+        c.camera_failed();
     }
 }
