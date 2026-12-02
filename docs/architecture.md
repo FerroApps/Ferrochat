@@ -389,3 +389,26 @@ Metrics: rail 64 px, chat list 420 px, rows 72 px, avatars 49 px (40 px in
 the header), header 59 px, bubbles max 520 px with 7.5 px radius and an
 8×13 px canvas-drawn tail on the first bubble of each group. Typography:
 Inter 400/500/600; emoji from the system Noto Color Emoji.
+
+### 11.6 Translations (`src/i18n/`)
+
+English is the source language; Spanish lives in `src/i18n/es.rs` (`ES`, a
+`(English, Spanish)` table). Views wrap each user-visible literal in
+`tr("…")`, which returns the English text unchanged or the catalog entry.
+Placeholders are `{name}`, filled with `trf(tr("Delete {count} messages?"),
+&[("count", &n)])`; whole sentences are translated, never fragments, and
+plurals are separate strings chosen in code. The language is one atomic:
+`main` applies `Settings::language` (`LangPref`: System / English /
+Español) before the first view, and `Ui::Language` applies a change at once
+(iced re-runs `view`). `System` reads `FERRO_LANG`, then `LC_ALL`,
+`LC_MESSAGES`, `LANG`; on Windows there is no locale lookup (no Windows
+crate is a direct dependency), so it falls back to English. Helper processes
+(`ferrochat-player`) get the language as `FERRO_LANG`.
+
+Not translated on purpose: logs and tracing, protocol and storage strings,
+JIDs and ids, CLI `--help` and `--version`, brand names, the language names
+themselves, and content from WhatsApp or other users. Updater error details
+that are not shown to the user stay in English.
+
+Tests in `i18n`: no duplicate keys, no empty values, placeholders match, and
+a scan of `src/` that fails on any `tr("…")` literal missing from the catalog.
